@@ -16,7 +16,8 @@ import { isTrustedJob, type QueueJobLike } from "./signing";
  * graph-index workers stop active work through their cancellation signal
  * or the next checkpoint. The sweep only handles jobs waiting to start.
  */
-const REMOVABLE_STATES = ["waiting", "delayed", "prioritized", "paused"] as const;
+// BullMQ 6 keeps waiting jobs in the wait list when the queue is paused.
+const REMOVABLE_STATES = ["waiting", "delayed", "prioritized"] as const;
 
 type PendingJob = QueueJobLike<{ auditRunId?: string; projectId?: string }> & {
   remove: () => Promise<unknown>;

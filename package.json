@@ -51,7 +51,7 @@
     "@tanstack/react-table": "^8.21.3",
     "bcryptjs": "3.0.3",
     "better-sqlite3": "^12.10.0",
-    "bullmq": "^5.71.1",
+    "bullmq": "^6.9.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dotenv": "^17.3.1",
@@ -122,8 +122,8 @@
     "@tailwindcss/typography": {
       "postcss-selector-parser": "6.1.6"
     },
-    "bullmq": {
-      "semver": "7.8.6"
+    "prisma": {
+      "mysql2": "3.27.0"
     },
     "effect": "^3.22.6"
   }

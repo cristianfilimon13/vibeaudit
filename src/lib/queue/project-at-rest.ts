@@ -6,7 +6,8 @@ import { getGraphIndexQueue } from "./graph-index-queue";
 import { isTrustedJob } from "./signing";
 
 // Every state in which a graph-index job still runs or will run.
-const INDEX_STEP_STATES = ["active", "waiting", "delayed", "prioritized", "paused"] as const;
+// BullMQ 6 keeps waiting jobs in the wait list when the queue is paused.
+const INDEX_STEP_STATES = ["active", "waiting", "delayed", "prioritized"] as const;
 
 /**
  * The progress a graph-index job writes when its entry transition is refused.

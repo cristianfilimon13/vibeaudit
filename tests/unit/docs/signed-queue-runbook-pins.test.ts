@@ -80,7 +80,7 @@ describe("the drain count of the maintenance window", () => {
     expect(row).toContain("@redis:6379`");
     expect(step(3)).toContain("The command reads database 0 of the bundled `redis` service");
     expect(step(3)).toContain(
-      "If your `REDIS_URL` names your own Redis or another database, run the same `LLEN` and `ZCARD` reads"
+      "If your `REDIS_URL` names your own Redis or another database, run the same `LLEN`, `HEXISTS` and `ZCARD` reads"
     );
   });
 
@@ -89,6 +89,7 @@ describe("the drain count of the maintenance window", () => {
     for (const count of [
       "LLEN bull:$q:wait",
       "LLEN bull:$q:active",
+      "HEXISTS bull:$q:meta paused",
       "LLEN bull:$q:paused",
       "ZCARD bull:$q:delayed",
       "ZCARD bull:$q:prioritized",
@@ -100,7 +101,7 @@ describe("the drain count of the maintenance window", () => {
   it("sends a paused queue to a resume, not back to the wait of step 2", () => {
     // No worker takes the jobs of a paused queue, so waiting never empties it.
     expect(step(3)).toContain("no worker takes the jobs of a paused queue");
-    expect(step(3)).toContain("Resume the queue with the tool that paused it, then run the command again.");
+    expect(step(3)).toContain("resume the queue with the tool that paused it, then run the command again.");
     expect(step(3)).toContain("If another count is not 0, go back to step 2.");
     expect(step(3)).not.toContain("If a count is not 0, go back to step 2.");
   });

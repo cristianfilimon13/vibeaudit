@@ -341,7 +341,7 @@ describe("listQueuedRunIds", () => {
     graphQueue.getJobs.mockResolvedValueOnce([job("last", "also"), { data: {} }, null, { data: { auditRunId: 12 } }]);
     const ids = await listQueuedRunIds();
     expect(ids).toEqual(new Set([...mixed.map((item) => item.data.auditRunId), "last"]));
-    const states = ["waiting", "delayed", "prioritized", "paused"];
+    const states = ["waiting", "delayed", "prioritized"];
     expect(auditQueue.getJobs.mock.calls).toEqual([[states, 0, 99], [states, 100, 199]]);
     expect(auditQueue.getRanges.mock.calls).toEqual([[states, 0, 99]]);
     for (const q of [cloneQueue, graphQueue, promptQueue]) {

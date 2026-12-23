@@ -39,7 +39,7 @@ The app is single-user by design, but every query is still scoped to `userId`. O
 | Prisma + `@prisma/adapter-pg` | 7.10.1 | ORM (config in `prisma.config.ts`, client output in `src/generated/prisma`) |
 | PostgreSQL | 17 (Docker) | Primary database |
 | NextAuth | 5.0.0-beta.32 (`@auth/prisma-adapter`) | Auth (Credentials, optional GitHub OAuth, JWT sessions) |
-| BullMQ + Redis | 5.81.6 / 7 | Job queues and workers |
+| BullMQ + Redis | 6.9.1 / 7 | Job queues and workers |
 | `@anthropic-ai/sdk` | 0.91.1 | Claude API (instance key or BYOK) |
 | `openai` | 6.45 | OpenRouter client |
 | `@octokit/rest` + `@octokit/auth-app` | 22 / 8.2 | GitHub App JWT and installation tokens (server-only) |

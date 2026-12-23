@@ -465,12 +465,12 @@ Then update in a maintenance window:
 3. Count the jobs in the four work queues. The command only reads. `redis-cli` gets the Redis password from the environment of the `redis` service.
 
    ```bash
-   docker compose -f docker-compose.prod.yml exec -T redis sh -c 'for q in audit-runs repo-clone graph-index prompt-generation; do echo "$q wait=$(redis-cli LLEN bull:$q:wait) active=$(redis-cli LLEN bull:$q:active) paused=$(redis-cli LLEN bull:$q:paused) delayed=$(redis-cli ZCARD bull:$q:delayed) prioritized=$(redis-cli ZCARD bull:$q:prioritized)"; done'
+   docker compose -f docker-compose.prod.yml exec -T redis sh -c 'for q in audit-runs repo-clone graph-index prompt-generation; do echo "$q wait=$(redis-cli LLEN bull:$q:wait) active=$(redis-cli LLEN bull:$q:active) paused=$(redis-cli HEXISTS bull:$q:meta paused) legacyPaused=$(redis-cli LLEN bull:$q:paused) delayed=$(redis-cli ZCARD bull:$q:delayed) prioritized=$(redis-cli ZCARD bull:$q:prioritized)"; done'
    ```
 
-   The command reads database 0 of the bundled `redis` service, the `REDIS_URL` of the Required table. If your `REDIS_URL` names your own Redis or another database, run the same `LLEN` and `ZCARD` reads on the Redis and the database that it names.
+   The command reads database 0 of the bundled `redis` service, the `REDIS_URL` of the Required table. If your `REDIS_URL` names your own Redis or another database, run the same `LLEN`, `HEXISTS` and `ZCARD` reads on the Redis and the database that it names.
 
-   It prints one line per queue. Every count must be 0. A `paused` count that is not 0 means that someone paused the queue by hand: VibeAudit never pauses a queue, and no worker takes the jobs of a paused queue. Resume the queue with the tool that paused it, then run the command again. If another count is not 0, go back to step 2.
+   It prints one line per queue. Every value must be 0. BullMQ 6 keeps waiting jobs in `wait` when a queue is paused. VibeAudit never pauses a queue, and no worker takes the jobs of a paused queue. If `paused` is 1 or `legacyPaused` counts jobs left by an older version, resume the queue with the tool that paused it, then run the command again. If another count is not 0, go back to step 2.
 4. Stop `worker`:
 
    ```bash

@@ -79,7 +79,7 @@ describe("leaveIndexingAtRest", () => {
     expect(projectRow.repoStatus).toBe("READY");
   });
 
-  it.each(["active", "waiting", "delayed", "prioritized", "paused"])(
+  it.each(["active", "waiting", "delayed", "prioritized"])(
     "an index job of the project in state %s still owns the step: INDEXING stays",
     async (state) => {
       indexJobs.push({ id: "other-index", state, data: { projectId: "p1" } });
