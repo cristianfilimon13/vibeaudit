@@ -1,0 +1,37 @@
+# Glossary
+
+Canonical product and engineering terms used across VibeAudit docs and code.
+
+| Term | Definition | Canonical reference |
+|---|---|---|
+| `AuditRun` | A single execution of the audit pipeline against one project snapshot. It owns status, engine, cost estimate, results, retries, and optional comparative metadata. | `prisma/schema.prisma` (`model AuditRun`), `src/lib/audit/runner.ts`, `src/lib/audit/run-statuses.ts` |
+| `Project` | A user-scoped codebase record. A project points at a filesystem path, GitHub PAT repo, or GitHub App installation and owns runs, prompt configs, accepted risks, usage, and graph state. | `prisma/schema.prisma` (`model Project`), `src/lib/schemas/project.ts` |
+| `AuditResult` | The per-domain result inside an `AuditRun`: markdown, grade, score, cleanup effort, summary, and findings for one `AuditPrompt`. | `prisma/schema.prisma` (`model AuditResult`), `src/lib/audit/parser.ts` |
+| `Finding` | A single issue surfaced by an audit prompt, with severity, title, description, suggestion, optional snippet, status, visibility, and lineage metadata. | `prisma/schema.prisma` (`model Finding`), `src/lib/audit/parser.ts` |
+| `Fingerprint` | Stable finding identity used for dedupe and lineage. It lets the system recognize the same issue across domains or runs when the wording/path are compatible. | `src/lib/audit/parser.ts`, `src/lib/audit/lineage/key.ts`, `src/lib/audit/refinement/` |
+| `Refinement` | Post-parse pipeline that improves report quality without rewriting raw finding text. Current phases: format, evidence, reviewer, dedupe, visibility, scoring. | `src/lib/audit/refinement/`, `CLAUDE.md` "Audit refinement pipeline" |
+| `BYOK` | Bring Your Own Key. A user can store an encrypted Anthropic API key; a project with `useByok = true` then runs the Anthropic engines on that key instead of the instance key. | `src/lib/audit/anthropic-key.ts`, `src/lib/crypto/anthropic-key-encryption.ts`, `docs/00_reference/ENGINES.md` |
+| `Comparative run` | An opt-in run with `previousRunId` set. After refinement it enters `RECONCILING`, compares against the prior completed run of the same branch, and marks findings as new, carried over, or resolved. | `src/lib/audit/run-baseline.ts`, `src/lib/audit/lineage/reconcile.ts`, `src/lib/audit/run-statuses.ts` |
+| `Domain` | One audit category covered by one prompt, such as security, performance, accessibility, API docs, or system guide. | `prisma/schema.prisma` (`enum AuditDomain`), `prisma/seed.ts` |
+| `AuditPrompt` | A versioned prompt definition for one audit domain. Project prompt configs can adapt its content for a specific codebase. | `prisma/schema.prisma` (`model AuditPrompt`, `model ProjectPromptConfig`) |
+| `Grade` | Letter grade (A++ down to E) shown for a domain or whole run. Refined grade fields supersede raw grade fields when available; INFO findings are excluded from grade logic. | `src/lib/audit/grade-calculator.ts`, `src/lib/audit/refinement/rules/scoring` |
+| `Partial run` | A `COMPLETED` run with at least one domain that failed or has no result. It has no overall grade; its valid domains keep their grades. | `src/lib/audit/run-coverage.ts`, ADR-45, ADR-46 |
+| `Watchdog` | A recurring BullMQ job that checks active runs for stalled phases. It compares `lastProgressAt` or `updatedAt` with a Redis snapshot and counts a retry only after the queue accepts the job. | [Recovery table](RUN-LIFECYCLE.md#recovery-table), `src/lib/queue/watchdog-worker.ts`, ADR-37 |
+| `CARRIED_OVER` | A prior finding still present in a comparative run. The copy keeps the original wording and uses the highest effective severity among the matched findings. | `src/lib/audit/lineage/reconcile.ts`, `prisma/schema.prisma` (`Finding.lineageStatus`), ADR-39 |
+| `NEW` | Finding lineage status for an issue first seen in the current comparative run. | `src/lib/audit/lineage/reconcile.ts`, `src/lib/findings/tiers.ts` |
+| `RESOLVED` lineage | Finding lineage status for a prior issue that was rechecked and no longer appears in the current code. It is distinct from `Finding.status = RESOLVED`. | `src/lib/audit/lineage/reconcile.ts`, `src/lib/findings/tiers.ts` |
+| `OPEN` | Active finding status. The issue still needs triage or remediation. | `prisma/schema.prisma` (`enum FindingStatus`), `src/lib/findings/tiers.ts` |
+| `RESOLVED` status | User says the finding is ready to verify. A later recheck may move it to `FIXED` or reopen it. | `src/lib/findings/bulk-actions.ts`, `src/app/api/findings/[id]/route.ts` |
+| `FIXED` | Locked terminal finding status. Server-side mutation paths must refuse to modify `FIXED` findings. | `src/app/api/findings/[id]/route.ts`, `src/lib/findings/bulk-actions.ts` |
+| `ACCEPTED_RISK` | Finding status for an issue the user intentionally accepts. It is visually separated from active findings and tied to an `AcceptedRisk` row. | `prisma/schema.prisma` (`model AcceptedRisk`), `src/lib/findings/tiers.ts` |
+| `DomainResultMatch` | The stored pairing of the older and the newer findings of one domain after a single-domain re-audit. One row per result pair; it holds the pairs, the inputs hash and the match status. | `prisma/schema.prisma` (`model DomainResultMatch`), `src/lib/audit/domain-match/`, ADR-01 |
+| Moved mark | A `FALSE_POSITIVE` or `ACCEPTED_RISK` status transferred to a matching finding during a domain re-audit or a comparative run. `Finding.markMovedFromId` identifies its source. | `src/lib/audit/domain-match/move-marks.ts`, `src/lib/audit/lineage/reconcile.ts`, ADR-02, ADR-39 |
+| `Finding tier` | Presentation grouping for findings: active, accepted risk, and resolved/fixed. It is computed only by `tierOf()`. | `src/lib/findings/tiers.ts` |
+| `FindingLineage` | Per-project tracking record for a lineage key across comparative runs. It stores first-seen and occurrence metadata outside any single run. | `prisma/schema.prisma` (`model FindingLineage`), `src/lib/audit/lineage/reconcile.ts` |
+| `AuditEngine` | Persisted engine enum controlling whether an audit uses the Messages API loop, direct Claude API, Claude CLI, Codex CLI, or OpenRouter. | `prisma/schema.prisma` (`enum AuditEngine`), `docs/00_reference/ENGINES.md` |
+| `AppSetting` | Database-backed deployment configuration. `audit.engine` lives here so operators can switch engines without a redeploy. | `prisma/schema.prisma` (`model AppSetting`), `src/lib/audit/backend.ts` |
+| `Graph index` | Optional code graph generated before prompt generation to give audits richer context. Tracked by `GraphIndexRun` and the graph-index queue. | `src/lib/audit/graph/`, `src/lib/queue/graph-index-worker.ts` |
+| `Prompt generation` | Prep phase that creates stack-specific prompt configs for a project before the audit queue starts. | `src/lib/audit/prompt-generator.ts`, `src/lib/queue/prompt-generation-worker.ts` |
+| `Soft delete` | Deletion model for business entities using `deletedAt`. Reads must filter `deletedAt: null`; hard deletes are forbidden unless explicitly scoped outside business data. | `CLAUDE.md`, `prisma/schema.prisma` |
+| `Multi-tenant scoping` | Rule that every protected API route scopes resource access by `session.user.id`. Nested resources must verify the parent project belongs to the user. | `src/lib/api/helpers.ts`, `CLAUDE.md` |
+| `Quality prompt` | Small reviewer, reconcile, or rescan classification prompt routed through `sendQualityPrompt`, using API or CLI according to the run engine. | `src/lib/audit/quality-llm.ts`, `docs/00_reference/ENGINES.md` |

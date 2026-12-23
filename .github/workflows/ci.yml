@@ -1,0 +1,251 @@
+# CI for VibeAudit. Each job runs one check; the npm-script jobs are the
+# commands in CONTRIBUTING.md → Tests. The jobs run in parallel and share no
+# state: each one checks out the tree, and each Node job runs its own install.
+#
+# Each Node job installs with `npm ci --ignore-scripts`: the packages come from
+# package-lock.json, and no package runs its install script. The scripts the
+# jobs need run as named steps after the install: `npx prisma generate` in every
+# Node job, and `npm rebuild better-sqlite3` in the jobs whose tests open
+# SQLite. A new dependency that needs its install script fails here with a
+# missing binary; add a named step for it.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run. Runs on main all finish,
+# so every main commit gets a result.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # `npm ci --ignore-scripts` does not run the `prepare` script (husky), so CI
+  # installs no git hooks. HUSKY=0 keeps them off if a step runs husky anyway.
+  HUSKY: "0"
+
+# Each action is pinned to a commit SHA, and the comment after it names the
+# tag. A tag can move; the SHA cannot. On a bump, check that the new tag gives
+# the SHA you pin. Each command prints the SHA of its `uses:` lines:
+#   gh api repos/actions/checkout/commits/v7.0.1 --jq .sha
+#   gh api repos/actions/setup-node/commits/v7.1.0 --jq .sha
+# Last checked on 2026-12-09.
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Node 24: the line of the Dockerfile runtime (`node:24-alpine`), inside
+      # `engines.node` (>=22).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx prisma generate
+      # Checks the registry signatures and provenance attestations of the
+      # installed packages. It calls the npm registry: a registry outage fails
+      # this job, and there is no bypass.
+      - run: npm audit signatures
+      - run: npm run lint
+
+  typecheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      # `--ignore-scripts` skips the `postinstall` that runs `prisma generate`,
+      # so the next step runs it. tsc needs the generated client.
+      - run: npm ci --ignore-scripts
+      - run: npx prisma generate
+      - run: npm run check
+
+  # tests/setup.ts sets test-only defaults for DATABASE_URL and AUTH_SECRET.
+  # The unit, component and integration tiers need no database or Redis.
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx prisma generate
+      # Some tests of this tier open SQLite. `--ignore-scripts` skipped the script
+      # that fetches the native binding of better-sqlite3; this step runs it.
+      - run: npm rebuild better-sqlite3
+      - run: npm run test:unit
+
+  components:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx prisma generate
+      - run: npm run test:components
+
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx prisma generate
+      # Some tests of this tier open SQLite. `--ignore-scripts` skipped the script
+      # that fetches the native binding of better-sqlite3; this step runs it.
+      - run: npm rebuild better-sqlite3
+      - run: npm run test:integration
+
+  # Real-database tier. The services publish the same host ports as
+  # docker-compose.override.yml (Postgres 5448, Redis 6382), so
+  # scripts/setup-test-db.sh and vitest.db.config.ts derive the same
+  # TEST_DATABASE_URL as in local dev. The scripts bootstrap the test database
+  # with the runner's `psql`; DB_CONTAINER is only their fallback when `psql`
+  # is missing.
+  db:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        # The pinned image of docker-compose.yml and docker-compose.prod.services.yml.
+        image: postgres:17-alpine@sha256:979c4379dd698aba0b890599a6104e082035f98ef31d9b9291ec22f2b13059ca
+        env:
+          POSTGRES_USER: vibeaudit
+          # Test-only value for a throwaway CI database.
+          POSTGRES_PASSWORD: vibeaudit_ci
+          POSTGRES_DB: vibeaudit
+        ports:
+          - 5448:5432
+        options: >-
+          --health-cmd "pg_isready -U vibeaudit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        # The pinned image of docker-compose.yml and docker-compose.prod.services.yml.
+        image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+        ports:
+          - 6382:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5448"
+      POSTGRES_USER: vibeaudit
+      # Test-only, the same value as the postgres service above.
+      POSTGRES_PASSWORD: vibeaudit_ci
+      TEST_DB_NAME: vibeaudit_test
+      REDIS_URL: redis://127.0.0.1:6382
+      # Test-only. tests/db/setup.ts sets no AUTH_SECRET (tests/setup.ts does,
+      # for the other tiers), and validateEnv() rejects a run without one.
+      # Locally it comes from .env.
+      AUTH_SECRET: test-auth-secret-at-least-32-chars-long
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx prisma generate
+      # Some tests of this tier open SQLite. `--ignore-scripts` skipped the script
+      # that fetches the native binding of better-sqlite3; this step runs it.
+      - run: npm rebuild better-sqlite3
+      - name: psql client
+        run: command -v psql || { sudo apt-get update && sudo apt-get install -y postgresql-client; }; psql --version
+      - run: npm run test:db
+
+  # Fresh database → `prisma migrate deploy` → drift check against
+  # prisma/schema.prisma. Needs only Postgres.
+  migrate-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        # The pinned image of docker-compose.yml and docker-compose.prod.services.yml.
+        image: postgres:17-alpine@sha256:979c4379dd698aba0b890599a6104e082035f98ef31d9b9291ec22f2b13059ca
+        env:
+          POSTGRES_USER: vibeaudit
+          # Test-only value for a throwaway CI database.
+          POSTGRES_PASSWORD: vibeaudit_ci
+          POSTGRES_DB: vibeaudit
+        ports:
+          - 5448:5432
+        options: >-
+          --health-cmd "pg_isready -U vibeaudit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5448"
+      POSTGRES_USER: vibeaudit
+      # Test-only, the same value as the postgres service above.
+      POSTGRES_PASSWORD: vibeaudit_ci
+      TEST_DB_NAME: vibeaudit_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx prisma generate
+      - name: psql client
+        run: command -v psql || { sudo apt-get update && sudo apt-get install -y postgresql-client; }; psql --version
+      - run: npm run test:migrate-check
+
+  # Directory mode scans the checked-out tree, not the git history, so the
+  # fingerprints in .gitleaksignore do not depend on a commit SHA. The image is
+  # pinned: a new gitleaks release can add rules, and a new rule must not turn
+  # CI red on an unchanged tree.
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: gitleaks dir .
+        run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo
+          zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          dir . --gitleaks-ignore-path .gitleaksignore --redact --no-banner --verbose

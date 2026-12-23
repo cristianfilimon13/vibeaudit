@@ -1,0 +1,66 @@
+# Test fixture — NOT the real catalog (that is prisma/checklist-catalog/security.yaml).
+# Three entries in the shape of catalogFileSchema (src/lib/checklist/catalog/schema.ts),
+# used by the schema unit test and the seed DB test. FIX- ids never collide with
+# the real SEC- ids.
+catalogVersion: 1
+domain: SECURITY
+entries:
+  - catalogId: FIX-AUTHN-001
+    intent: Every route that reads or changes user data requires an authenticated caller.
+    criterion: >-
+      A request handler that reads or mutates user-owned data establishes the
+      caller's identity before any data access, and rejects the request when no
+      identity is present.
+    severity: HIGH
+    standardRefs: [CWE-306, OWASP-2021-A07]
+    bindingSpec:
+      binds:
+        - name: apiRoutes
+          kind: glob
+          hints:
+            nextjs: "app/**/route.ts"
+            fastify: "**/*.routes.ts"
+            python: "**/routes/**/*.py"
+      languages: [ts, py]
+    fallbackQuestion: Does this handler reject a request that carries no authenticated identity before it touches data?
+    allowedLiterals: []
+
+  - catalogId: FIX-INJ-001
+    intent: Database queries never splice caller input into query text.
+    criterion: >-
+      Values that come from the caller reach the database only as bound
+      parameters, never by string concatenation or interpolation into the query
+      text.
+    severity: CRITICAL
+    standardRefs: [CWE-89, OWASP-2021-A03]
+    bindingSpec:
+      binds:
+        - name: rawQueries
+          kind: symbol
+          hints:
+            nextjs: "$queryRawUnsafe | $executeRawUnsafe"
+            fastify: "query | execute"
+            python: "execute | executemany"
+      languages: [ts, py]
+    fallbackQuestion: Is any caller-controlled value concatenated or interpolated into the query text here?
+    allowedLiterals: [$queryRawUnsafe, $executeRawUnsafe]
+
+  - catalogId: FIX-HDR-001
+    intent: Responses carry the standard security headers.
+    criterion: >-
+      The application sets a content security policy and forbids framing by
+      other origins on every HTML response.
+    severity: MEDIUM
+    standardRefs: [ASVS-4.0.3-14.4.3, CWE-1021]
+    bindingSpec:
+      binds:
+        - name: responseConfig
+          kind: glob
+          hints:
+            nextjs: "next.config.{js,ts,mjs}"
+            fastify: "**/app.{ts,js}"
+            python: "**/settings.py"
+      languages: [ts, js, py]
+    fallbackQuestion: Does this configuration set a content security policy and forbid cross-origin framing?
+    allowedLiterals: [Content-Security-Policy, X-Frame-Options, frame-ancestors]
+    active: false

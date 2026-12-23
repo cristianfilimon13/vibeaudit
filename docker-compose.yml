@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:17-alpine@sha256:979c4379dd698aba0b890599a6104e082035f98ef31d9b9291ec22f2b13059ca
+    container_name: vibeaudit-oss-db
+    restart: unless-stopped
+    # No host port published here — dev exposes 127.0.0.1:5448 via the
+    # auto-loaded docker-compose.override.yml, prod keeps the data tier
+    # internal-only (the prod override can't *un*publish a base-file port).
+    environment:
+      POSTGRES_USER: vibeaudit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: vibeaudit
+    volumes:
+      - vibeaudit-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vibeaudit"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    container_name: vibeaudit-oss-redis
+    restart: unless-stopped
+    # No host port published here — dev exposes 127.0.0.1:6382 via the
+    # auto-loaded docker-compose.override.yml, prod keeps Redis internal-only.
+    volumes:
+      - vibeaudit-redis:/data
+    # Dev: plaintext, no auth (localhost only). Prod hardens this to TLS +
+    # requirepass + an internal network via docker-compose.prod.yml.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  vibeaudit-data:
+    external: true
+    name: vibeaudit-oss_data
+  vibeaudit-redis:
+    external: true
+    name: vibeaudit-oss_redis

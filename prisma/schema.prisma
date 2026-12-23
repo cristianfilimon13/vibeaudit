@@ -1,0 +1,1147 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum AuditRunStatus {
+  PREPARING_CLONE
+  PREPARING_INDEX
+  PREPARING_PROMPTS
+  PENDING
+  RUNNING
+  PARSING
+  REFINING
+  RECONCILING
+  COMPLETED
+  FAILED
+  CANCELED
+  PREPARING_CHECKLIST
+  AWAITING_CHECKLIST_APPROVAL
+}
+
+enum AuditRunFailedPhase {
+  CLONE
+  INDEX
+  PROMPTS
+  AUDIT
+  REFINE
+  RECONCILE
+  CHECKLIST_COMPILE
+  CHECKS
+}
+
+enum FindingSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum FindingStatus {
+  OPEN
+  RESOLVED
+  FIXED
+  ACCEPTED_RISK
+  FALSE_POSITIVE
+}
+
+enum DomainMatchStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum DomainMatchTrigger {
+  REAUDIT
+  ON_DEMAND
+}
+
+enum FindingSource {
+  LLM
+  STATIC_ANALYZER
+  CHECKLIST // A failed element of a compiled check, mirrored as a finding
+}
+
+enum FindingLineageStatus {
+  NEW
+  CARRIED_OVER
+  RESOLVED
+}
+
+enum FindingQualityStatus {
+  VERIFIED
+  REDACTED
+  WEAK_EVIDENCE
+  CONTRADICTED
+  DUPLICATE
+  HIDDEN_FROM_REPORT
+}
+
+enum ReviewerVerdict {
+  VERIFIED
+  CONTRADICTED
+  UNCERTAIN
+}
+
+enum AuditRefinementStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  PARTIAL_FAILED
+  FAILED
+}
+
+enum StaticAnalyzerRunStatus {
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+enum GraphIndexStatus {
+  PENDING
+  INDEXING
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+enum AuditDomain {
+  SECURITY
+  ARCHITECTURE
+  PERFORMANCE
+  TESTING
+  BUSINESS_RULES
+  DEPENDENCIES
+  DEVOPS
+  CODE_QUALITY
+  API_DOCUMENTATION
+  ACCESSIBILITY
+  ERROR_HANDLING
+  DATA_MANAGEMENT
+  SCALABILITY
+  INTEGRATIONS
+  LOGGING
+  SYSTEM_GUIDE
+}
+
+// Status/type enums. Keep the labels in sync with the TS unions in
+// src/lib/schemas/project.ts and src/lib/audit/backend.ts.
+enum RepoStatus {
+  PENDING
+  CLONING
+  INDEXING
+  READY
+  READY_NO_GRAPH
+  FAILED
+}
+
+enum PromptGenerationStatus {
+  PENDING
+  GENERATING
+  COMPLETED
+  FAILED
+}
+
+enum RepoType {
+  filesystem
+  github_pat
+  github_app
+}
+
+// Why a project is disconnected from its GitHub source. A reader that finds
+// Project.disconnectedAt set and the reason null treats it as
+// INSTALLATION_REMOVED (a process from before the column wrote no reason).
+enum ProjectDisconnectReason {
+  INSTALLATION_REMOVED   // installation.deleted webhook, or drift at the installation sync
+  REPO_REMOVED           // installation_repositories.removed webhook
+  INSTALLATION_NOT_OWNED // upgrade backfill: the project ran on another user's installation
+}
+
+enum AuditEngine {
+  claude_sdk
+  claude_api
+  claude_cli
+  codex_cli
+  openrouter
+}
+
+// Compiled-check audits. Shapes of the Json columns below live in
+// src/lib/checklist/types.ts (single source of truth).
+enum AuditResultMode {
+  OPEN // the open LLM audit (default)
+  COMPILED // the domain ran on the project's approved checklist
+}
+
+enum CheckClass {
+  COMPILED // Opengrep rule pair decides alone
+  PARTIAL // the rule selects elements, the judge answers the narrow question
+  JUDGED // the judge answers the narrow question on the bound elements
+}
+
+enum ChecklistItemOrigin {
+  CATALOG
+  INVARIANT
+  USER
+}
+
+enum CheckCompileOutcome {
+  COMPILED
+  DOWNGRADED
+  FAILED
+}
+
+enum ChecklistVersionStatus {
+  DRAFT
+  APPROVED
+  SUPERSEDED
+  REJECTED
+}
+
+enum ChecklistDeviationKind {
+  CHECK_REMOVED
+  SEVERITY_CHANGED
+  NOT_APPLICABLE
+  RULE_EDITED
+  CHECK_ADDED
+}
+
+enum CheckResultStatus {
+  PASS
+  FAIL
+  NOT_APPLICABLE
+  CANNOT_EVALUATE
+  SKIPPED
+}
+
+enum CheckCannotEvaluateReason {
+  ZERO_ELEMENTS
+  FILE_SKIPPED
+  PARSE_ERROR
+  TIMEOUT
+  ENGINE_ERROR
+  JUDGE_ERROR
+  JUDGE_UNPARSEABLE
+  JUDGE_DISAGREEMENT
+  BUDGET_EXCEEDED
+}
+
+enum ChecklistRunStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+// ============================================================================
+// AUTH MODELS (NextAuth managed)
+// ============================================================================
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?   @db.VarChar(72)
+  role          UserRole  @default(USER)
+  isSuperAdmin  Boolean   @default(false)
+
+  // Revocation counter of the user's sessions. Sign-in copies it into the JWT;
+  // a session whose copy differs from the row is closed at its next check.
+  sessionVersion Int @default(0)
+
+  githubTokenEncrypted          String?   @db.Text
+  anthropicApiKeyEncrypted      String?   @db.Text
+  anthropicApiKeyStatus         String?   @db.VarChar(20)
+  anthropicApiKeyLastVerifiedAt DateTime?
+  notificationPrefs             Json?
+
+  accounts            Account[]
+  sessions            Session[]
+  projects            Project[]
+  githubInstallations GithubInstallation[]
+  apiUsage            ApiUsage[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  // One identity per provider per user: a second GitHub account is refused.
+  @@unique([userId, provider])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ============================================================================
+// BUSINESS MODELS
+// ============================================================================
+
+model Project {
+  id          String  @id @default(cuid())
+  userId      String
+  name        String
+  slug        String // Unique per user (see @@unique below); follows the project name
+  description String? @db.Text
+  repoPath    String
+  repoType    RepoType @default(filesystem)
+  branch      String  @default("main")
+  config      Json?
+  installationId String?
+  githubRepoId   BigInt?
+  disconnectedAt DateTime?
+  disconnectReason ProjectDisconnectReason? // written and cleared together with disconnectedAt
+
+  repoStatus          RepoStatus @default(READY)
+  repoCloneError      String? @db.Text
+  useByok             Boolean @default(false)
+  // DB default is false on purpose: existing rows must NOT auto-start retroactively.
+  // POST /api/projects defaults the *incoming payload* to true via Zod, so new projects do.
+  autoStartFirstAudit Boolean @default(false)
+
+  lastIndexedSha  String?   @db.VarChar(40)
+  lastIndexedAt   DateTime?
+  graphIndexError String?   @db.Text
+  graphSkipped    Boolean   @default(false)
+
+  promptGenerationStatus PromptGenerationStatus?
+  promptGenerationError  String?   @db.Text
+  promptsGeneratedAt     DateTime?
+
+  monthlyUsdCap        Decimal?  @db.Decimal(10, 2)
+  capAlertThreshold    Int       @default(80)
+  capOverrideUsd       Decimal?  @db.Decimal(10, 2)
+  capOverrideExpiresAt DateTime?
+
+  user            User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installation    GithubInstallation?   @relation(fields: [installationId], references: [id], onDelete: SetNull)
+  auditRuns       AuditRun[]
+  promptConfigs   ProjectPromptConfig[]
+  acceptedRisks   AcceptedRisk[]
+  apiUsage        ApiUsage[]
+  graphIndexRuns  GraphIndexRun[]
+  findingLineages FindingLineage[]
+  arCounter       ProjectArCounter?
+
+  checklistVersions    ChecklistVersion[]
+  acceptedRiskElements AcceptedRiskElement[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Live-row name uniqueness is enforced by a raw-SQL PARTIAL unique index
+  //   "projects_live_user_name_key" ON ("userId", name) WHERE "deletedAt" IS NULL
+  //   (migration 20261125120000_project_name_live_unique). A deleted project frees
+  //   its name. The slug stays unique across deleted rows (@@unique below), so a
+  //   re-added project gets a suffixed slug.
+  @@unique([userId, slug])
+  @@index([userId, deletedAt])
+  @@index([userId, repoPath, branch])
+  @@index([installationId])
+  @@map("projects")
+}
+
+model GithubInstallation {
+  id                   String    @id @default(cuid())
+  installationId       BigInt    @unique
+  accountLogin         String    @db.VarChar(64)
+  accountType          String    @db.VarChar(16)
+  accountId            BigInt
+  userId               String
+  repositories         Json
+  repositoriesSyncedAt DateTime?
+  suspendedAt          DateTime?
+  // The start of the newest owner sync whose GitHub read listed this
+  // installation. Only the sync's claim writes it, and only forward. A sync
+  // whose read started later than this value and did not list the installation
+  // removes the row. A webhook write moves `updatedAt` but not this value.
+  listedAt             DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projects Project[]
+
+  @@index([userId, deletedAt])
+  @@index([accountId])
+  @@map("github_installations")
+}
+
+model WebhookDelivery {
+  id          String    @id @default(cuid())
+  deliveryId  String    @unique @db.VarChar(64)
+  event       String    @db.VarChar(32)
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([receivedAt])
+  @@map("webhook_deliveries")
+}
+
+model AuditPrompt {
+  id      String      @id @default(cuid())
+  domain  AuditDomain
+  version Int         @default(1)
+  name    String
+  content String      @db.Text
+  active  Boolean     @default(true)
+
+  results       AuditResult[]
+  promptConfigs ProjectPromptConfig[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([domain, version])
+  @@index([domain, active])
+  @@map("audit_prompts")
+}
+
+model ProjectPromptConfig {
+  id             String  @id @default(cuid())
+  projectId      String
+  auditPromptId  String
+  adaptedContent String? @db.Text
+  userContent    String? @db.Text
+  extraContext   String? @db.Text
+  overrides      Json?
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  auditPrompt AuditPrompt @relation(fields: [auditPromptId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, auditPromptId])
+  @@map("project_prompt_configs")
+}
+
+model AppSetting {
+  key   String @id
+  value Json
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("app_settings")
+}
+
+model AuditRun {
+  id                   String               @id @default(cuid())
+  projectId            String
+  slug                 String // Frozen UTC date slug, unique per project (see @@unique below)
+  runNumber            Int? // denormalized per-project run ordinal, allocated via the shared project counter
+  status               AuditRunStatus       @default(PENDING)
+  triggeredBy          String               @default("manual")
+  engine               AuditEngine?
+  // Model id for multi-model engines (e.g. "mimo/mimo-v2.5-pro" on
+  // openrouter). null for single-model engines (claude_*, codex_cli). Generic
+  // (not `openrouterModel`) so a future multi-model engine needs no new migration.
+  engineModel          String?
+  keySource            String? // managed | byok
+  overallGrade         String?
+  overallGradeRefined  String?
+  overallCleanupEffort String?
+  gradingModel         String?
+  summary              String?              @db.Text
+  errorMessage         String?              @db.Text
+  currentPhase         Int?
+  phasePlan            Json? // the phases this execution walks (AuditDomain[][]), written before the first phase; `currentPhase` indexes it
+  retryCount           Int                  @default(0)
+  // Timestamp of the last *observable* progress (a domain / prompt /
+  // reviewer batch completing), distinct from Prisma-managed updatedAt (bumped by
+  // any write = proof-of-life). The watchdog reads this for progress-tracked phases
+  // so a process that is alive but wedged (no real advance) is still detected stale.
+  lastProgressAt       DateTime?
+  branch               String?
+  headSha              String?              @db.VarChar(40) // HEAD at run start; recovery skips re-fetch/analyzers when unchanged
+  // The run was launched on a branch other than the project's main branch. Frozen at
+  // create: a later change of Project.branch does not rewrite old runs. Headline
+  // surfaces (grade, counts, trend) skip these runs, see LAST_COMPLETED_RUN_ARGS.
+  offMain              Boolean              @default(false)
+  startedAt            DateTime?
+  completedAt          DateTime?
+  failedPhase          AuditRunFailedPhase?
+  canceledAt           DateTime?
+  canceledBy           String?
+  previousRunId        String?
+  comparisonSummary    Json?
+  reconciledAt         DateTime?
+  estimatedCostUsd     Decimal?             @db.Decimal(12, 6)
+  estimatedCostLowUsd  Decimal?             @db.Decimal(12, 6)
+  estimatedCostHighUsd Decimal?             @db.Decimal(12, 6)
+  estimatedTokens      Int?
+  estimateBasis        String?              @db.VarChar(16)
+  // Domains that run on the project's checklist, frozen from
+  // AppSetting["checklist.compiledDomains"] when the run is created. Empty = every
+  // domain runs the open audit (the default until the spike's GO).
+  compiledDomains      AuditDomain[]        @default([])
+
+  project            Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  previousRun        AuditRun?           @relation("AuditRunComparison", fields: [previousRunId], references: [id], onDelete: SetNull)
+  comparedByRuns     AuditRun[]          @relation("AuditRunComparison")
+  results            AuditResult[]
+  domainMatches      DomainResultMatch[]
+  refinementRun      AuditRefinementRun?
+  apiUsage           ApiUsage[]
+  staticAnalyzerRuns StaticAnalyzerRun[]
+  graphIndexRuns     GraphIndexRun[]
+  checklistRun       ChecklistRun? // The run's checklist fingerprint (1:1)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([projectId, slug])
+  @@index([projectId, deletedAt])
+  @@index([previousRunId])
+  // The watchdog scans active runs every 5 min on
+  //   status IN (...) AND deletedAt IS NULL AND updatedAt < threshold
+  // and the dashboard rolls up groupBy(status). This composite covers both.
+  @@index([status, deletedAt, updatedAt])
+  // Covers the watchdog's progress-phase scan
+  //   status IN (...) AND deletedAt IS NULL AND lastProgressAt < threshold
+  // (clone/index phases keep scanning on the updatedAt index above).
+  @@index([status, deletedAt, lastProgressAt])
+  // DB-enforced (raw SQL — Prisma cannot express the WHERE predicate):
+  //   UNIQUE INDEX "audit_runs_one_active_per_project" ON ("projectId")
+  //     WHERE status IN (<RUN_SLOT_STATUSES>) AND "deletedAt" IS NULL
+  // Guarantees at most one active run per project across all launch paths.
+  // Created in prisma/migrations/0001_init.
+  @@map("audit_runs")
+}
+
+model AuditResult {
+  id                       String          @id @default(cuid())
+  auditRunId               String
+  auditPromptId            String
+  grade                    String?
+  score                    Int?
+  markdownRaw              String          @db.Text
+  markdownRefined          String?         @db.Text
+  gradeRefined             String?
+  cleanupEffort            String?
+  scoreRefined             Int?
+  refinedSeverityCounts    Json?
+  summary                  String?         @db.Text
+  refinedAt                DateTime?
+  // Marks that the result and all its findings (LLM and static) committed in one transaction.
+  findingsCompleteAt       DateTime?
+  promptVersion            Int
+  tokensUsed               Int?
+  durationMs               Int?
+  comparisonCounts         Json?
+  toolCallsJson            Json?
+  turnCount                Int?
+  cacheReadInputTokens     Int?
+  cacheCreationInputTokens Int?
+  exhaustedMaxTurns        Boolean?
+  // Parsed `## Coverage` section (Coverage Zod schema in
+  // src/lib/schemas/coverage.ts). Persist-only: no UI reads it yet. Null when
+  // the domain's output has no/unparsable Coverage section; the run still
+  // completes.
+  coverageJson             Json?
+  // COMPILED = the domain ran on the checklist (skips refinement);
+  // markdownRaw is then a rendered scorecard, not model output.
+  mode                     AuditResultMode @default(OPEN)
+  // {pass, fail, cannotEvaluate, notApplicable, skipped, incomplete, previousFail}
+  checklistSummary         Json?
+
+  auditRun     AuditRun      @relation(fields: [auditRunId], references: [id], onDelete: Cascade)
+  auditPrompt  AuditPrompt   @relation(fields: [auditPromptId], references: [id], onDelete: Cascade)
+  findings     Finding[]
+  apiUsage     ApiUsage[]
+  checkResults CheckResult[]
+  newerMatches DomainResultMatch[] @relation("DomainMatchNewer")
+  olderMatches DomainResultMatch[] @relation("DomainMatchOlder")
+
+  createdAt DateTime  @default(now())
+  deletedAt DateTime? // Soft-delete
+
+  // Live-row uniqueness is enforced by a raw-SQL PARTIAL unique index
+  //   "audit_results_live_run_prompt_key" ON (auditRunId, auditPromptId) WHERE "deletedAt" IS NULL
+  //   (prisma/migrations/0001_init). The plain @@unique was dropped so a
+  //   superseding result can be created while the soft-deleted one is kept as history.
+  @@index([auditRunId, deletedAt])
+  @@map("audit_results")
+}
+
+model StaticAnalyzerRun {
+  id              String                  @id @default(cuid())
+  auditRunId      String
+  analyzerId      String
+  analyzerVersion String
+  status          StaticAnalyzerRunStatus
+  durationMs      Int?
+  findingsCreated Int                     @default(0)
+  errorMessage    String?                 @db.Text
+  summary         Json?
+
+  auditRun AuditRun  @relation(fields: [auditRunId], references: [id], onDelete: Cascade)
+  findings Finding[]
+
+  createdAt DateTime @default(now())
+
+  @@index([auditRunId, analyzerId])
+  @@map("static_analyzer_runs")
+}
+
+model GraphIndexRun {
+  id                  String           @id @default(cuid())
+  projectId           String
+  auditRunId          String?
+  status              GraphIndexStatus
+  triggeredBy         String // post-clone | ensure-fresh | manual-retry
+  indexedSha          String?          @db.VarChar(40)
+  prevIndexedSha      String?          @db.VarChar(40)
+  durationMs          Int?
+  nodeCount           Int?
+  edgeCount           Int?
+  whyNoteCount        Int?
+  coChangePairsCount  Int?
+  filesIndexedCount   Int?
+  filesSkippedCount   Int?
+  errorMessage        String?          @db.Text
+  queryGraphCallsJson Json?
+  summary             Json?
+  startedAt           DateTime?
+  completedAt         DateTime?
+  createdAt           DateTime         @default(now())
+
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  auditRun AuditRun? @relation(fields: [auditRunId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@index([auditRunId])
+  @@map("graph_index_runs")
+}
+
+// Durable match between two results of the same domain within an audit run.
+model DomainResultMatch {
+  id            String            @id @default(cuid())
+  auditRunId    String
+  newerResultId String
+  olderResultId String
+  trigger       DomainMatchTrigger
+  status        DomainMatchStatus @default(PENDING)
+  // Validated pairs may reuse a newer finding. Each older finding appears at most once.
+  pairs         Json?
+  errorCode     String?           // TIMEOUT | BUDGET | TOO_LARGE | INVALID_RESPONSE | ENGINE | INPUTS_CHANGED
+  errorMessage  String?           @db.Text
+  engine        String?
+  model         String?
+  promptVersion String
+  inputsHash    String
+  matchedAt     DateTime?
+  // Written once in the same transaction as the triage transfers.
+  marksMovedAt  DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  auditRun    AuditRun    @relation(fields: [auditRunId], references: [id], onDelete: Cascade)
+  newerResult AuditResult @relation("DomainMatchNewer", fields: [newerResultId], references: [id], onDelete: Cascade)
+  olderResult AuditResult @relation("DomainMatchOlder", fields: [olderResultId], references: [id], onDelete: Cascade)
+
+  @@unique([newerResultId, olderResultId])
+  @@index([auditRunId])
+  @@index([olderResultId])
+  @@map("domain_result_matches")
+}
+
+model Finding {
+  id                String                @id @default(cuid())
+  auditResultId     String
+  severity          FindingSeverity
+  status            FindingStatus         @default(OPEN)
+  source            FindingSource         @default(LLM)
+  category          String
+  title             String
+  description       String                @db.Text
+  filePath          String?
+  lineNumber        Int?
+  codeSnippet       String?               @db.Text
+  suggestion        String?               @db.Text
+  findingRef        String?
+  acceptedRiskId    String?
+  markMovedFromId   String?
+  sourceMetadata    Json?
+  fingerprint       String // NOT NULL — surrogate computed at persist when model emits none
+  analyzerRunId     String?
+  qualityStatus     FindingQualityStatus?
+  visibleInReport   Boolean               @default(true)
+  qualityReasons    Json?
+  redactionApplied  Boolean               @default(false)
+  duplicateGroupKey String?               @db.VarChar(64)
+  duplicateOfId     String?
+  reviewedSeverity  FindingSeverity?
+  reviewerVerdict   ReviewerVerdict?
+  reviewerReason    String?               @db.Text
+  reviewerCitation  String?               @db.Text
+  lineageId         String?
+  lineageStatus     FindingLineageStatus?
+  firstSeenAt       DateTime?
+  occurrenceCount   Int?
+
+  auditResult  AuditResult        @relation(fields: [auditResultId], references: [id], onDelete: Cascade)
+  acceptedRisk AcceptedRisk?      @relation(fields: [acceptedRiskId], references: [id], onDelete: SetNull)
+  analyzerRun  StaticAnalyzerRun? @relation(fields: [analyzerRunId], references: [id], onDelete: SetNull)
+  duplicateOf  Finding?           @relation("FindingDuplicate", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates   Finding[]          @relation("FindingDuplicate")
+  lineage      FindingLineage?    @relation(fields: [lineageId], references: [id], onDelete: SetNull)
+  markMovedFrom Finding?           @relation("FindingMarkMove", fields: [markMovedFromId], references: [id], onDelete: SetNull)
+  markMovedTo   Finding[]          @relation("FindingMarkMove")
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  resolvedAt DateTime?
+  deletedAt  DateTime? // Soft-delete
+
+  // Live-row uniqueness is enforced by a raw-SQL PARTIAL unique index
+  //   "findings_live_fingerprint_key" ON (auditResultId, source, fingerprint) WHERE "deletedAt" IS NULL
+  //   (created in prisma/migrations/0001_init). Prisma 7 cannot express the WHERE predicate on
+  //   @@unique, so there is no @@unique here and uniqueness is DB-enforced. Soft-deleted duplicates are allowed (history).
+  @@index([auditResultId, severity])
+  @@index([auditResultId, status])
+  @@index([auditResultId, source])
+  @@index([auditResultId, visibleInReport])
+  @@index([analyzerRunId])
+  @@index([duplicateGroupKey])
+  @@index([lineageId])
+  @@index([auditResultId, lineageStatus])
+  @@index([auditResultId, deletedAt])
+  @@map("findings")
+}
+
+model FindingLineage {
+  id              String        @id @default(cuid())
+  projectId       String
+  lineageKey      String        @db.VarChar(64)
+  canonicalTitle  String
+  canonicalDomain AuditDomain
+  firstSeenRunId  String
+  firstSeenAt     DateTime
+  lastSeenRunId   String
+  lastSeenAt      DateTime
+  occurrenceCount Int           @default(1)
+  currentStatus   FindingStatus @default(OPEN)
+  resolvedAt      DateTime?
+
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  findings Finding[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, lineageKey])
+  @@index([projectId, currentStatus])
+  @@map("finding_lineages")
+}
+
+model AuditRefinementRun {
+  id                           String                @id @default(cuid())
+  auditRunId                   String                @unique
+  status                       AuditRefinementStatus @default(PENDING)
+  startedAt                    DateTime?
+  completedAt                  DateTime?
+  rulesVersion                 String                @db.VarChar(32)
+  reviewerModelVersion         String                @db.VarChar(64)
+  reviewerPromptVersion        String                @db.VarChar(32)
+  findingsInput                Int                   @default(0)
+  findingsVisible              Int                   @default(0)
+  findingsHidden               Int                   @default(0)
+  findingsRedacted             Int                   @default(0)
+  findingsContradicted         Int                   @default(0)
+  findingsWeakEvidence         Int                   @default(0)
+  findingsAbsenceClaim         Int                   @default(0)
+  findingsDuplicateCrossDomain Int                   @default(0)
+  reviewerCallsCount           Int                   @default(0)
+  reviewerCallsFailed          Int                   @default(0)
+  reviewerCostUsd              Decimal               @default(0) @db.Decimal(12, 6)
+  hallucinationRate            Decimal?              @db.Decimal(5, 4)
+  errorMessage                 String?               @db.Text
+  summary                      Json?
+  createdAt                    DateTime              @default(now())
+  updatedAt                    DateTime              @updatedAt
+
+  auditRun AuditRun @relation(fields: [auditRunId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@map("audit_refinement_runs")
+}
+
+model AcceptedRisk {
+  id              String    @id @default(cuid())
+  projectId       String
+  arId            String
+  title           String
+  description     String?   @db.Text
+  domains         String[]
+  expiresAt       DateTime?
+  // The author. The API fills it from now on; older rows stay null.
+  createdByUserId String?
+
+  project  Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  findings Finding[]
+  elements AcceptedRiskElement[] // Per-element exemptions scoped by this risk
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([projectId, arId])
+  @@index([projectId, deletedAt])
+  @@map("accepted_risks")
+}
+
+// Per-project monotonic counter for AcceptedRisk.arId allocation.
+// Replaces the count(*)+1 assignment, which both counted soft-deleted rows and
+// collided under concurrency. Allocation goes through a SELECT … FOR UPDATE on
+// this row inside the create transaction; arSeq is never reused (gaps allowed).
+// Per-project monotonic counters. The same row and lock mechanism serve
+// AcceptedRisk `arId` and AuditRun `runNumber`, so there is no second
+// per-project sequence.
+model ProjectArCounter {
+  projectId     String  @id
+  nextArSeq     Int     @default(1)
+  nextRunNumber Int     @default(1) // Next AuditRun.runNumber for this project
+  project       Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_ar_counters")
+}
+
+// ============================================================================
+// CHECKLIST (compiled-check audits)
+// Json column shapes: src/lib/checklist/types.ts.
+// ============================================================================
+
+// The global catalog. Authored as YAML in the repo (prisma/checklist-catalog/,
+// one file per domain) and seeded like AuditPrompt (prisma/seed.ts). The version
+// belongs to the whole catalog, not to the entry: a changed entry appears under a
+// new catalogVersion, never in place.
+model CheckCatalogEntry {
+  catalogId        String          @db.VarChar(64) // "SEC-AUTHZ-001"; stable across versions
+  catalogVersion   Int
+  domain           AuditDomain
+  intent           String          @db.Text
+  criterion        String          @db.Text // general, project-independent
+  severity         FindingSeverity
+  standardRefs     String[] // ["ASVS-4.0.3-4.1.1", "CWE-862", "OWASP-2021-A01"]
+  bindingSpec      Json // { binds: [{ name, kind: "glob"|"symbol", hints: { nextjs, fastify, … } }], languages }
+  fallbackQuestion String          @db.Text // the narrow question when the check drops to JUDGED
+  allowedLiterals  String[] // literals allowed in a pattern (the "value vs criterion" lint)
+  active           Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+
+  checklistItems ChecklistItem[]
+
+  @@id([catalogId, catalogVersion])
+  @@index([catalogVersion, domain, active])
+  @@map("check_catalog_entries")
+}
+
+// One version of a project's checklist. Immutable once APPROVED.
+model ChecklistVersion {
+  id               String                 @id @default(cuid())
+  projectId        String
+  version          Int
+  status           ChecklistVersionStatus @default(DRAFT)
+  catalogVersion   Int
+  baseVersionId    String? // the version the diff applies to; null on v1
+  trigger          String                 @db.VarChar(32) // ChecklistTrigger: initial | zero_elements | growth | catalog_upgrade | false_positive | manual
+  triggerScope     String[] // checkKeys targeted by a partial recompile
+  codeRef          String                 @db.VarChar(64) // headSha or content hash at compile time
+  codeRefKind      String                 @db.VarChar(16) // CodeRefKind: git_sha | content_hash
+  compileEngine    AuditEngine?
+  compileModel     String?
+  compileCostUsd   Decimal                @default(0) @db.Decimal(12, 6)
+  compileSummary   Json? // CompileSummary
+  proposedAt       DateTime               @default(now())
+  approvedAt       DateTime?
+  approvedByUserId String?
+  rejectedAt       DateTime?
+  growthFlaggedAt  DateTime? // set by a run that sees far more elements than at compile time
+
+  project         Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  baseVersion     ChecklistVersion?    @relation("ChecklistVersionBase", fields: [baseVersionId], references: [id], onDelete: SetNull)
+  derivedVersions ChecklistVersion[]   @relation("ChecklistVersionBase")
+  items           ChecklistItem[]
+  deviations      ChecklistDeviation[]
+  runs            ChecklistRun[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([projectId, version])
+  @@index([projectId, status, deletedAt])
+  // DB-enforced (raw SQL — Prisma cannot express the WHERE predicate), see
+  // the squashed checklist tables in prisma/migrations/0001_init:
+  //   UNIQUE INDEX "checklist_versions_one_approved_per_project" ON ("projectId")
+  //     WHERE status = 'APPROVED' AND "deletedAt" IS NULL
+  //   UNIQUE INDEX "checklist_versions_one_draft_per_project" ON ("projectId")
+  //     WHERE status = 'DRAFT' AND "deletedAt" IS NULL
+  @@map("checklist_versions")
+}
+
+// One compiled check, frozen inside its version.
+model ChecklistItem {
+  id              String              @id @default(cuid())
+  versionId       String
+  checkKey        String              @db.VarChar(96) // catalogId | "INV-" + sha8(source) | "USR-" + n; stable across versions
+  origin          ChecklistItemOrigin
+  catalogId       String?             @db.VarChar(64)
+  catalogVersion  Int?
+  domain          AuditDomain
+  intent          String              @db.Text // copied, so the version never depends on the live catalog
+  criterion       String              @db.Text
+  severity        FindingSeverity // effective; the deviation from the catalog lives in ChecklistDeviation
+  class           CheckClass
+  standardRefs    String[]
+  sourceCitation  Json? // INVARIANT: {file, line, quote} or {guardFile, symbol}; checked at compile time
+  ruleYaml        String?             @db.Text // the inventory + violation rule pair (Opengrep); null on JUDGED
+  inventoryRuleId String?             @db.VarChar(96)
+  violationRuleId String?             @db.VarChar(96)
+  question        String?             @db.Text // the narrow question (PARTIAL / JUDGED)
+  elementSource   Json // ElementSource — the independent element count (principle 4)
+  testCases       Json? // TestCase[]
+  compileOutcome  CheckCompileOutcome
+  compileAttempts Int                 @default(0)
+  compileFlags    String[] // CompileFlag[]
+  trialResult     Json? // TrialResult
+  enabled         Boolean             @default(true) // false = removed or "not applicable", through a deviation
+  contentHash     String              @db.VarChar(64) // sha256(ruleYaml | question | severity | class) — part of the judged key and the rulesetHash
+  position        Int
+
+  version    ChecklistVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  catalog    CheckCatalogEntry?   @relation(fields: [catalogId, catalogVersion], references: [catalogId, catalogVersion], onDelete: Restrict)
+  results    CheckResult[]
+  deviations ChecklistDeviation[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([versionId, checkKey])
+  @@index([versionId, domain])
+  @@map("checklist_items")
+}
+
+// A deviation from the catalog, per version. Visible in the report and in share.
+model ChecklistDeviation {
+  id              String                 @id @default(cuid())
+  versionId       String
+  itemId          String
+  kind            ChecklistDeviationKind
+  reason          String                 @db.Text // required
+  fromValue       Json?
+  toValue         Json?
+  expiresAt       DateTime? // required on CHECK_REMOVED, ≤ 12 months; the API validates
+  createdByUserId String
+  createdAt       DateTime               @default(now())
+
+  version ChecklistVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  item    ChecklistItem    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([versionId, kind])
+  @@map("checklist_deviations")
+}
+
+// A per-element exemption = an AcceptedRisk (the existing register, with arId and
+// expiresAt) + these scope rows. Per project, not per version: checkKey is stable.
+model AcceptedRiskElement {
+  id             String @id @default(cuid())
+  acceptedRiskId String
+  projectId      String
+  checkKey       String @db.VarChar(96)
+  elementKey     String @db.VarChar(64)
+
+  acceptedRisk AcceptedRisk @relation(fields: [acceptedRiskId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, checkKey, elementKey])
+  @@index([acceptedRiskId])
+  @@map("accepted_risk_elements")
+}
+
+// The run's fingerprint (1:1 with AuditRun).
+model ChecklistRun {
+  id                   String             @id @default(cuid())
+  auditRunId           String             @unique
+  versionId            String
+  status               ChecklistRunStatus @default(RUNNING)
+  engineName           String             @db.VarChar(32) // "opengrep"
+  engineVersion        String             @db.VarChar(32)
+  engineBinarySha256   String             @db.VarChar(64)
+  rulesetHash          String             @db.VarChar(64) // sha256 over the active items' contentHash, in position order
+  catalogVersion       Int
+  checklistVersion     Int
+  codeRef              String             @db.VarChar(64)
+  codeRefKind          String             @db.VarChar(16) // CodeRefKind
+  judgeModel           String?
+  judgePromptVersion   String             @db.VarChar(16)
+  externalDataSnapshot Json? // MVP: null; reserved for the CVE database
+  scanManifest         Json // ScanManifest
+  suppressionMarkers   Json? // [{path, line, marker}] — nosemgrep / nosem found in the code
+  counts               Json // ChecklistCounts + byDomain: {[domain]: ChecklistCounts}
+  incomplete           Boolean            @default(false) // ≥1 CRITICAL/HIGH CANNOT_EVALUATE
+  judgeCallsCount      Int                @default(0)
+  judgeCacheHits       Int                @default(0)
+  judgeCostUsd         Decimal            @default(0) @db.Decimal(12, 6)
+  durationMs           Int?
+  errorMessage         String?            @db.Text
+  startedAt            DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime           @default(now())
+
+  auditRun     AuditRun               @relation(fields: [auditRunId], references: [id], onDelete: Cascade)
+  version      ChecklistVersion       @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  results      CheckResult[]
+  observations ChecklistObservation[]
+
+  @@index([versionId, createdAt])
+  @@map("checklist_runs")
+}
+
+model CheckResult {
+  id                   String                     @id @default(cuid())
+  checklistRunId       String
+  itemId               String
+  auditResultId        String? // the domain's AuditResult, for the report join
+  status               CheckResultStatus
+  cannotEvaluateReason CheckCannotEvaluateReason?
+  elementsExamined     Int                        @default(0)
+  elementsExpected     Int? // from elementSource, at run time
+  elementsFailed       Int                        @default(0)
+  elementsExempted     Int                        @default(0)
+  coverageFlag         Boolean                    @default(false) // examined < 0.5 × expected
+  carriedFailFromRunId String? // CANNOT_EVALUATE that keeps the previous run's FAIL
+  evidence             Json // CheckEvidenceEntry[]; ≤50 elements, snippet ≤8k, redacted
+  durationMs           Int?
+
+  checklistRun ChecklistRun  @relation(fields: [checklistRunId], references: [id], onDelete: Cascade)
+  item         ChecklistItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  auditResult  AuditResult?  @relation(fields: [auditResultId], references: [id], onDelete: SetNull)
+
+  @@unique([checklistRunId, itemId])
+  @@index([auditResultId])
+  @@map("check_results")
+}
+
+// What the LLM observed outside the checklist. Opinion: no status, no grade.
+model ChecklistObservation {
+  id             String           @id @default(cuid())
+  checklistRunId String
+  itemId         String? // the judged check during which it came up
+  domain         AuditDomain
+  title          String
+  description    String           @db.Text
+  filePath       String?
+  lineNumber     Int?
+  codeSnippet    String?          @db.Text // redacted
+  severityHint   FindingSeverity?
+
+  checklistRun ChecklistRun @relation(fields: [checklistRunId], references: [id], onDelete: Cascade)
+
+  @@index([checklistRunId, domain])
+  @@map("checklist_observations")
+}
+
+// A judged answer, stored durably. The key holds only hashes, never content.
+model JudgedAnswer {
+  id                 String   @id @default(cuid())
+  cacheKey           String   @unique @db.VarChar(64) // sha256(elementContentHash | item.contentHash | model | judgePromptVersion | voteKind)
+  checkKey           String   @db.VarChar(96)
+  model              String
+  judgePromptVersion String   @db.VarChar(16)
+  answer             Json // JudgeAnswer — passed through redactSecrets
+  costUsd            Decimal  @default(0) @db.Decimal(12, 6)
+  useCount           Int      @default(1)
+  createdAt          DateTime @default(now())
+  lastUsedAt         DateTime @default(now())
+
+  @@index([checkKey])
+  @@map("judged_answers")
+}
+
+// ============================================================================
+// API USAGE (per-call SDK accounting; CLI paths record with costUsdOverride: 0)
+// ============================================================================
+
+model ApiUsage {
+  id                  String   @id @default(cuid())
+  userId              String
+  projectId           String?
+  auditRunId          String?
+  auditResultId       String?
+  model               String
+  kind                String
+  inputTokens         Int
+  outputTokens        Int
+  cacheReadTokens     Int?
+  cacheCreationTokens Int?
+  costUsd             Decimal  @db.Decimal(12, 6)
+  metadata            Json?
+  createdAt           DateTime @default(now())
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project     Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  auditRun    AuditRun?    @relation(fields: [auditRunId], references: [id], onDelete: SetNull)
+  auditResult AuditResult? @relation(fields: [auditResultId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@index([userId, createdAt])
+  @@index([auditRunId])
+  @@map("api_usage")
+}

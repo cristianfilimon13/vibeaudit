@@ -1,0 +1,217 @@
+# The self-hosted stack. Do not start this file on its own: docker-compose.prod.yml
+# includes it with .env.production as the env file for `${…}`.
+#
+# Networks: every service is on `internal` (no route out, no published port).
+# Only web and worker are also on `egress`, for the LLM providers and GitHub.
+# The web port is published on 127.0.0.1 by default; set VIBEAUDIT_BIND to
+# expose it on the network.
+#
+# Privileges: every service drops all Linux capabilities and runs with
+# no-new-privileges, so no process in it can gain one (setuid binaries, file
+# capabilities). db and redis start as root and step down to their own user, so
+# they add back only the capabilities that step needs.
+
+# Shared by web and worker: same env, same volumes, same networks, same
+# privileges.
+x-app: &app
+  # Reap orphaned CLI and git children so a zombie never holds a checkout.
+  init: true
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  env_file:
+    - ${VIBEAUDIT_ENV_FILE:-.env.production}
+  environment:
+    NODE_ENV: production
+    # These paths must match the mounts below, so they are set here and win
+    # over the env file. A blank CLONE_BASE_DIR would fall back to ./repos,
+    # which is not on a volume and not writable.
+    CLAUDE_CONFIG_DIR: /var/lib/vibeaudit/claude
+    CODEX_HOME: /var/lib/vibeaudit/codex
+    CLONE_BASE_DIR: /var/lib/vibeaudit/clones
+    FS_PROJECT_ROOT: ${FS_PROJECT_ROOT:?set FS_PROJECT_ROOT (run scripts/init-env.sh)}
+    ALLOW_FILESYSTEM_PROJECTS: ${ALLOW_FILESYSTEM_PROJECTS:-true}
+  volumes:
+    # CLI logins (`claude login`, `codex login`) survive a container rebuild.
+    - cli-claude:/var/lib/vibeaudit/claude
+    - cli-codex:/var/lib/vibeaudit/codex
+    # GitHub clones and filesystem working copies (<CLONE_BASE_DIR>/fs/<projectId>).
+    - clones:/var/lib/vibeaudit/clones
+    # Filesystem projects: the host directory, read-only, at the same absolute
+    # path, so a path typed in the UI is valid in both containers. The app only
+    # reads it to build the working copy.
+    - type: bind
+      source: ${FS_PROJECT_ROOT:?set FS_PROJECT_ROOT (run scripts/init-env.sh)}
+      target: ${FS_PROJECT_ROOT:?set FS_PROJECT_ROOT (run scripts/init-env.sh)}
+      read_only: true
+      bind:
+        create_host_path: false
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+  networks:
+    - internal
+    - egress
+
+services:
+  db:
+    image: postgres:17-alpine@sha256:979c4379dd698aba0b890599a6104e082035f98ef31d9b9291ec22f2b13059ca
+    restart: unless-stopped
+    # The entrypoint starts as root: it chowns and chmods the data directory,
+    # then switches to the postgres user.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_USER: vibeaudit
+      # Used only when the volume is empty (first start). Changing it later
+      # does not change the password of the existing database.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (run scripts/init-env.sh)}
+      POSTGRES_DB: vibeaudit
+    volumes:
+      - vibeaudit-data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vibeaudit"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    restart: unless-stopped
+    # The entrypoint starts as root: it chowns /data, then switches to the
+    # redis user.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    # Password-protected, plaintext. Redis has no published port and sits on the
+    # internal network only, so TLS is optional (rediss:// still works if you
+    # run your own TLS Redis).
+    #
+    # The password is a config line on stdin, never an argument: any user on
+    # the host can read the arguments of a process with `ps`. The shell reads
+    # it from REDISCLI_AUTH, which the container already has; `$$` stops
+    # compose from putting the value in the command. A line break would split
+    # the password over two config lines, so the shell refuses it.
+    # sed escapes the backslashes and double quotes for the config parser.
+    # sed reads the password from a here-document, not from a pipe: `set -e`
+    # sees the exit code of the last command of a pipe only, so a failed first
+    # command would give Redis an empty config with no password.
+    # stdin is a file that is deleted once it is open, so no copy stays on disk
+    # and no writer process stays behind. `docker-entrypoint.sh redis-server`
+    # keeps the image's step down to the redis user, and every step is an exec,
+    # so Redis is PID 1 and gets the stop signal.
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        : "$${REDISCLI_AUTH:?REDISCLI_AUTH is empty}"
+        nl='
+        '
+        case "$$REDISCLI_AUTH" in
+          *"$$nl"*)
+            echo "REDIS_PASSWORD has a line break; Redis reads the password from one config line" >&2
+            exit 1
+            ;;
+        esac
+        umask 077
+        conf="$$(mktemp)"
+        sed 's/[\\"]/\\&/g; s/.*/requirepass "&"/' > "$$conf" <<EOF
+        $$REDISCLI_AUTH
+        EOF
+        exec < "$$conf"
+        rm -f "$$conf"
+        exec docker-entrypoint.sh redis-server -
+    environment:
+      # redis-cli reads the password from here, so the healthcheck needs no -a.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD (run scripts/init-env.sh)}
+    volumes:
+      - vibeaudit-redis:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # One-shot: applies the migrations, then seeds the audit prompts and the
+  # check catalog. Safe on every start: --keep-existing-prompts adds only the
+  # missing prompts and never rewrites one, and the catalog seed is idempotent.
+  migrate:
+    build:
+      context: .
+      target: migrator
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    env_file:
+      - ${VIBEAUDIT_ENV_FILE:-.env.production}
+    environment:
+      NODE_ENV: production
+    command:
+      [
+        "sh",
+        "-c",
+        "node_modules/.bin/prisma migrate deploy && node_modules/.bin/prisma db seed -- --keep-existing-prompts",
+      ]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+  web:
+    <<: *app
+    build:
+      context: .
+      target: runner
+    ports:
+      - "${VIBEAUDIT_BIND:-127.0.0.1}:${VIBEAUDIT_PORT:-3135}:3135"
+    # Healthcheck: from the image (curl /api/health).
+
+  worker:
+    <<: *app
+    build:
+      context: .
+      target: worker
+    # The worker has no HTTP surface, so the probe checks that its process is
+    # alive. `pgrep -x` matches the process name (node or tsx), never the full
+    # command line: the probe runs as `sh -c '<test>'`, whose argv contains any
+    # `-f` pattern, so `pgrep -f scripts/worker.ts` would find the probe itself
+    # and report healthy with the worker dead. The probe's own name is `sh`.
+    # Every node process in the container belongs to the worker (npx, tsx, the
+    # worker, a CLI launcher): when the worker exits, npx exits and the
+    # container stops, so a live node process means a live worker.
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - 'pgrep -x "node|tsx" > /dev/null || exit 1'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+networks:
+  internal:
+    internal: true
+  egress: {}
+
+volumes:
+  # External, with fixed names: data survives `down -v` and a renamed folder.
+  # scripts/init-env.sh creates them. The default names differ from the dev
+  # stack's (vibeaudit-oss_*), so the two stacks never share a database.
+  vibeaudit-data:
+    external: true
+    name: ${VIBEAUDIT_DB_VOLUME:-vibeaudit-selfhost_data}
+  vibeaudit-redis:
+    external: true
+    name: ${VIBEAUDIT_REDIS_VOLUME:-vibeaudit-selfhost_redis}
+  cli-claude:
+  cli-codex:
+  clones:

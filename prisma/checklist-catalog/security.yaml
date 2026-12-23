@@ -1,0 +1,621 @@
+# Security catalog, version 1 (frozen; see README.md "The version rule").
+#
+# Written from external standards only: OWASP ASVS 4.0.3, CWE Top 25 (2024) and
+# OWASP Top 10 (2021). No rule text comes from the Semgrep Registry. Each
+# criterion states a general requirement, never a project value.
+#
+# Reference formats: CWE-<n>, OWASP-2021-A<nn>, ASVS-4.0.3-<chapter>.<section>.<req>.
+# `bindingSpec.hints` are per-stack starting points for the compiler;
+# `kind: symbol` hints list call or decorator names separated by " | ".
+catalogVersion: 1
+domain: SECURITY
+entries:
+  # --- Authentication ---------------------------------------------------------
+  - catalogId: SEC-AUTHN-001
+    intent: Every route that reads or changes non-public data requires an authenticated caller.
+    criterion: >-
+      A request handler that reads or mutates data that is not explicitly public
+      establishes the caller's identity before any data access, and rejects the
+      request when no valid identity is present. Routes that are public on
+      purpose are the exception, not the default.
+    severity: HIGH
+    standardRefs: [CWE-306, CWE-862, OWASP-2021-A07, ASVS-4.0.3-4.1.1]
+    bindingSpec:
+      binds:
+        - name: apiRoutes
+          kind: glob
+          hints:
+            nextjs: "{app,src/app}/**/route.{ts,js} | {pages,src/pages}/api/**/*.{ts,js}"
+            fastify: "**/routes/**/*.{ts,js} | **/*.routes.{ts,js}"
+            python: "**/{routes,routers,views,api}/**/*.py | **/views.py"
+      languages: [ts, js, py]
+    fallbackQuestion: Does this handler reject a request without a valid authenticated identity before it reads or changes any non-public data?
+    allowedLiterals: [GET, POST, PUT, PATCH, DELETE]
+
+  - catalogId: SEC-AUTHN-002
+    intent: Authentication endpoints limit repeated attempts.
+    criterion: >-
+      Endpoints that verify credentials, one-time codes or reset tokens apply a
+      limit on failed or repeated attempts per account or per client, so that
+      credential guessing cannot run at unbounded speed.
+    severity: MEDIUM
+    standardRefs: [CWE-307, OWASP-2021-A07, ASVS-4.0.3-2.2.1]
+    bindingSpec:
+      binds:
+        - name: authEndpoints
+          kind: glob
+          hints:
+            nextjs: "{app,src/app}/**/{auth,login,signin,register,signup,reset,verify,otp}/**/route.{ts,js} | **/auth.{ts,js}"
+            fastify: "**/routes/**/{auth,login,session,password,otp}*.{ts,js}"
+            python: "**/{auth,login,accounts,users}/**/*.py | **/auth*.py"
+        - name: rateLimiters
+          kind: symbol
+          hints:
+            nextjs: "rateLimit | ratelimit | limiter | Ratelimit"
+            fastify: "@fastify/rate-limit | rateLimit | config.rateLimit"
+            python: "limiter.limit | Limiter | throttle_classes | RateLimiter"
+      languages: [ts, js, py]
+    fallbackQuestion: Is there a limit on repeated or failed attempts on this credential-checking endpoint, per account or per client?
+    allowedLiterals: [Retry-After, "429"]
+
+  - catalogId: SEC-AUTHN-003
+    intent: Stored passwords use an adaptive one-way hash.
+    criterion: >-
+      Passwords are stored only as the output of a salted, adaptive password
+      hashing function designed for passwords, and never in clear text, with
+      reversible encryption, or with a fast general-purpose digest.
+    severity: HIGH
+    standardRefs: [CWE-916, CWE-256, OWASP-2021-A02, ASVS-4.0.3-2.4.1]
+    bindingSpec:
+      binds:
+        - name: passwordWrites
+          kind: symbol
+          hints:
+            nextjs: "hash | hashSync | createHash | password"
+            fastify: "hash | hashSync | createHash | password"
+            python: "make_password | generate_password_hash | hashlib | set_password"
+      languages: [ts, js, py]
+    fallbackQuestion: Is the password stored only after a salted adaptive password hash (bcrypt, scrypt, argon2, PBKDF2), never a plain or fast digest?
+    allowedLiterals: [bcrypt, scrypt, argon2, argon2id, pbkdf2, PBKDF2, md5, sha1, sha256]
+
+  # --- Authorization ----------------------------------------------------------
+  - catalogId: SEC-AUTHZ-001
+    intent: Access to a record by identifier checks that the caller owns it or is allowed to see it.
+    criterion: >-
+      When a handler loads, changes or deletes a record through an identifier
+      taken from the request, the lookup is scoped to the authenticated
+      principal (or the principal's permission on the parent resource is
+      verified first), so a caller cannot reach another tenant's record by
+      changing the identifier.
+    severity: HIGH
+    standardRefs: [CWE-639, CWE-862, OWASP-2021-A01, ASVS-4.0.3-4.2.1]
+    bindingSpec:
+      binds:
+        - name: resourceRoutes
+          kind: glob
+          hints:
+            nextjs: "{app,src/app}/**/\\[*\\]/**/route.{ts,js} | {pages,src/pages}/api/**/\\[*\\]*.{ts,js}"
+            fastify: "**/routes/**/*.{ts,js}"
+            python: "**/{routes,routers,views,api}/**/*.py | **/views.py"
+        - name: recordLookups
+          kind: symbol
+          hints:
+            nextjs: "findUnique | findFirst | update | delete | findOne | where"
+            fastify: "findUnique | findFirst | update | delete | findOne | where"
+            python: "get | filter | get_object_or_404 | query | session.get"
+      languages: [ts, js, py]
+    fallbackQuestion: Is this record lookup, taken from a request identifier, restricted to records the authenticated caller owns or may access?
+    allowedLiterals: [params, id, userId, ownerId, tenantId]
+
+  - catalogId: SEC-AUTHZ-002
+    intent: Privileged operations check the caller's role, not only that the caller is signed in.
+    criterion: >-
+      Handlers that perform administrative or privileged operations verify on
+      the server that the authenticated caller holds the required role or
+      permission, and deny by default when the check cannot be made.
+    severity: HIGH
+    standardRefs: [CWE-285, CWE-269, OWASP-2021-A01, ASVS-4.0.3-4.1.3, ASVS-4.0.3-4.1.5]
+    bindingSpec:
+      binds:
+        - name: privilegedRoutes
+          kind: glob
+          hints:
+            nextjs: "{app,src/app}/**/admin/**/route.{ts,js} | {app,src/app}/**/admin/**/page.{tsx,jsx} | {pages,src/pages}/api/admin/**"
+            fastify: "**/routes/**/admin*/**/*.{ts,js} | **/admin*.routes.{ts,js}"
+            python: "**/admin*/**/*.py | **/admin*.py"
+      languages: [ts, js, py]
+    fallbackQuestion: Does this privileged handler check on the server that the caller has the required role or permission, and deny when it does not?
+    allowedLiterals: [role, roles, permission, permissions, isAdmin, is_staff, is_superuser]
+
+  # --- Input validation -------------------------------------------------------
+  - catalogId: SEC-INPUT-001
+    intent: Request input is validated against a declared schema before use.
+    criterion: >-
+      Body, query and path parameters of a request are validated against an
+      explicit schema (type, shape, and bounds) on the server before the
+      handler uses them, and a request that fails validation is rejected with a
+      client error.
+    severity: MEDIUM
+    standardRefs: [CWE-20, OWASP-2021-A03, ASVS-4.0.3-5.1.3, ASVS-4.0.3-5.1.4]
+    bindingSpec:
+      binds:
+        - name: apiRoutes
+          kind: glob
+          hints:
+            nextjs: "{app,src/app}/**/route.{ts,js} | {pages,src/pages}/api/**/*.{ts,js} | **/actions.{ts,js}"
+            fastify: "**/routes/**/*.{ts,js} | **/*.routes.{ts,js}"
+            python: "**/{routes,routers,views,api}/**/*.py | **/views.py | **/serializers.py"
+        - name: requestReads
+          kind: symbol
+          hints:
+            nextjs: "request.json | req.body | searchParams | formData"
+            fastify: "request.body | request.query | request.params"
+            python: "request.json | request.get_json | request.form | request.args | request.data"
+      languages: [ts, js, py]
+    fallbackQuestion: Is every request field this handler uses validated against an explicit schema on the server before use?
+    allowedLiterals: ["400", "422", schema, body, query, params]
+
+  - catalogId: SEC-INPUT-002
+    intent: Request bodies cannot set fields the caller must not control.
+    criterion: >-
+      A handler that creates or updates a record copies only an explicit
+      allow-list of caller-writable fields from the request, and never passes
+      the whole request object into a create or update, so fields such as
+      owner, role or status cannot be set by the caller.
+    severity: MEDIUM
+    standardRefs: [CWE-915, OWASP-2021-A08, ASVS-4.0.3-5.1.2]
+    bindingSpec:
+      binds:
+        - name: modelWrites
+          kind: symbol
+          hints:
+            nextjs: "create | update | upsert | createMany | updateMany | save"
+            fastify: "create | update | upsert | insert | save"
+            python: "objects.create | save | update | setattr | __dict__.update | model_validate"
+      languages: [ts, js, py]
+    fallbackQuestion: Does this create or update pass the raw request body (or a spread of it) instead of an explicit allow-list of writable fields?
+    allowedLiterals: [data, body, "**kwargs"]
+
+  # --- Injection --------------------------------------------------------------
+  - catalogId: SEC-INJ-001
+    intent: SQL queries never splice caller input into query text.
+    criterion: >-
+      Values that come from the caller reach a SQL database only as bound
+      parameters or through a query builder that parameterizes them, never by
+      string concatenation, template interpolation or formatting into the query
+      text.
+    severity: CRITICAL
+    standardRefs: [CWE-89, OWASP-2021-A03, ASVS-4.0.3-5.3.4, ASVS-4.0.3-5.3.5]
+    bindingSpec:
+      binds:
+        - name: rawSqlCalls
+          kind: symbol
+          hints:
+            nextjs: "$queryRawUnsafe | $executeRawUnsafe | sql.raw | query | execute | raw"
+            fastify: "query | execute | raw | knex.raw | sequelize.query"
+            python: "execute | executemany | raw | text | cursor.execute"
+      languages: [ts, js, py]
+    fallbackQuestion: Is any caller-controlled value concatenated, interpolated or formatted into the SQL text passed to this call?
+    allowedLiterals: [$queryRawUnsafe, $executeRawUnsafe, sql.raw, execute, executemany]
+
+  - catalogId: SEC-INJ-002
+    intent: Document-database queries never take operator objects from the caller.
+    criterion: >-
+      Caller input used in a document-database or key-value query is coerced to
+      the expected scalar type (or validated by schema) before use, so that the
+      caller cannot inject query operators or server-side expressions.
+    severity: HIGH
+    standardRefs: [CWE-943, OWASP-2021-A03, ASVS-4.0.3-5.3.4]
+    bindingSpec:
+      binds:
+        - name: documentQueries
+          kind: symbol
+          hints:
+            nextjs: "find | findOne | updateOne | deleteOne | aggregate | $where"
+            fastify: "find | findOne | updateOne | deleteOne | aggregate | $where"
+            python: "find | find_one | update_one | delete_one | aggregate | $where"
+      languages: [ts, js, py]
+    fallbackQuestion: Can a caller-controlled object (not a coerced scalar) reach this document-database query filter?
+    allowedLiterals: [$where, $ne, $gt, $regex, $expr]
+
+  - catalogId: SEC-INJ-003
+    intent: Operating-system commands never run caller input through a shell.
+    criterion: >-
+      Processes are started with a fixed executable and an argument array,
+      without a shell, and caller input never becomes part of a command string
+      that a shell interprets.
+    severity: CRITICAL
+    standardRefs: [CWE-78, CWE-77, OWASP-2021-A03, ASVS-4.0.3-5.3.8]
+    bindingSpec:
+      binds:
+        - name: processSpawns
+          kind: symbol
+          hints:
+            nextjs: "exec | execSync | spawn | spawnSync | execFile"
+            fastify: "exec | execSync | spawn | spawnSync | execFile"
+            python: "subprocess.run | subprocess.Popen | subprocess.call | subprocess.check_output | os.system | os.popen"
+      languages: [ts, js, py]
+    fallbackQuestion: Can caller-controlled text reach a command string that a shell interprets in this call (exec, shell=True, os.system)?
+    allowedLiterals: [exec, execSync, spawn, execFile, shell, "shell=True", os.system, os.popen]
+
+  - catalogId: SEC-INJ-004
+    intent: Caller input is never evaluated as code or templates.
+    criterion: >-
+      The application never passes caller-controlled data to a dynamic code
+      evaluation function, a code constructor, or a template engine as template
+      source.
+    severity: CRITICAL
+    standardRefs: [CWE-94, CWE-95, CWE-1336, OWASP-2021-A03, ASVS-4.0.3-5.2.4, ASVS-4.0.3-5.2.5]
+    bindingSpec:
+      binds:
+        - name: dynamicEval
+          kind: symbol
+          hints:
+            nextjs: "eval | Function | vm.runInContext | vm.runInNewContext | setTimeout"
+            fastify: "eval | Function | vm.runInContext | vm.runInNewContext | compile"
+            python: "eval | exec | compile | render_template_string | Template"
+      languages: [ts, js, py]
+    fallbackQuestion: Can caller-controlled data reach this code-evaluation or template-compilation call as code or template source?
+    allowedLiterals: [eval, exec, Function, compile, render_template_string, Template]
+
+  - catalogId: SEC-INJ-005
+    intent: Untrusted data is never deserialized into arbitrary objects.
+    criterion: >-
+      Data from callers or other untrusted sources is decoded only with formats
+      that cannot instantiate arbitrary types (for example plain JSON), never
+      with native object serialization or unsafe loaders.
+    severity: HIGH
+    standardRefs: [CWE-502, OWASP-2021-A08, ASVS-4.0.3-5.5.3]
+    bindingSpec:
+      binds:
+        - name: deserializers
+          kind: symbol
+          hints:
+            nextjs: "unserialize | deserialize | yaml.load | node-serialize"
+            fastify: "unserialize | deserialize | yaml.load | node-serialize"
+            python: "pickle.loads | pickle.load | yaml.load | marshal.loads | shelve.open | jsonpickle.decode"
+      languages: [ts, js, py]
+    fallbackQuestion: Does data from an untrusted source reach this deserializer, and can that deserializer build arbitrary objects?
+    allowedLiterals: [pickle, yaml.load, yaml.safe_load, SafeLoader, marshal, unserialize]
+
+  - catalogId: SEC-PATH-001
+    intent: File-system paths built from caller input stay inside the intended directory.
+    criterion: >-
+      When a file path is built from caller input, the application resolves the
+      final path and verifies that it stays inside the intended base directory,
+      or maps the input to a server-chosen name, before reading, writing or
+      deleting the file.
+    severity: HIGH
+    standardRefs: [CWE-22, OWASP-2021-A01, ASVS-4.0.3-12.3.1, ASVS-4.0.3-12.3.2]
+    bindingSpec:
+      binds:
+        - name: fileSystemCalls
+          kind: symbol
+          hints:
+            nextjs: "readFile | writeFile | createReadStream | unlink | path.join | path.resolve"
+            fastify: "readFile | writeFile | createReadStream | unlink | sendFile | path.join"
+            python: "open | send_file | send_from_directory | os.path.join | Path | FileResponse"
+      languages: [ts, js, py]
+    fallbackQuestion: Can caller input steer this file path outside the intended base directory (for example with "../" or an absolute path)?
+    allowedLiterals: ["..", path.resolve, path.normalize, os.path.realpath, startsWith]
+
+  # --- Server-side request forgery ------------------------------------------
+  - catalogId: SEC-SSRF-001
+    intent: Outbound requests to caller-supplied destinations are restricted.
+    criterion: >-
+      When the server makes an outbound request whose host or URL comes from
+      the caller, the destination is checked against an allow-list (or private,
+      loopback and link-local addresses are blocked after resolution) before the
+      request is sent, and redirects are not followed blindly.
+    severity: HIGH
+    standardRefs: [CWE-918, OWASP-2021-A10, ASVS-4.0.3-5.2.6, ASVS-4.0.3-12.6.1]
+    bindingSpec:
+      binds:
+        - name: outboundRequests
+          kind: symbol
+          hints:
+            nextjs: "fetch | axios | got | request | http.get | https.get"
+            fastify: "fetch | axios | got | undici.request | http.get | https.get"
+            python: "requests.get | requests.post | httpx.get | httpx.AsyncClient | urlopen | aiohttp.ClientSession"
+      languages: [ts, js, py]
+    fallbackQuestion: Can the caller choose the host or URL of this outbound request without an allow-list or private-address check?
+    allowedLiterals: [localhost, "127.0.0.1", "169.254.169.254", redirect, allow_redirects, follow_redirects]
+
+  # --- Cross-site scripting ---------------------------------------------------
+  - catalogId: SEC-XSS-001
+    intent: Untrusted content is never rendered as raw HTML.
+    criterion: >-
+      Content that is not a trusted constant is inserted into a page only
+      through the framework's escaping output, and any raw-HTML sink receives
+      content that passed a vetted HTML sanitizer first. Template auto-escaping
+      stays enabled.
+    severity: HIGH
+    standardRefs: [CWE-79, OWASP-2021-A03, ASVS-4.0.3-5.3.3, ASVS-4.0.3-5.2.1]
+    bindingSpec:
+      binds:
+        - name: rawHtmlSinks
+          kind: symbol
+          hints:
+            nextjs: "dangerouslySetInnerHTML | innerHTML | outerHTML | insertAdjacentHTML | document.write"
+            fastify: "reply.type('text/html') | reply.send | innerHTML | v-html | insertAdjacentHTML"
+            python: "mark_safe | Markup | |safe | autoescape | format_html | HTMLResponse"
+      languages: [ts, tsx, js, jsx, py, html]
+    fallbackQuestion: Does content that is not a trusted constant reach this raw-HTML sink without a vetted sanitizer?
+    allowedLiterals: [dangerouslySetInnerHTML, innerHTML, outerHTML, insertAdjacentHTML, v-html, mark_safe, Markup, "|safe", autoescape, DOMPurify, sanitize]
+
+  # --- Secrets ----------------------------------------------------------------
+  - catalogId: SEC-SECRET-001
+    intent: Credentials and keys are never written in source code.
+    criterion: >-
+      API keys, passwords, tokens, private keys and connection strings with
+      credentials are read from the environment or a secrets store at runtime,
+      and never appear as literals in source or committed configuration.
+    severity: HIGH
+    standardRefs: [CWE-798, CWE-259, OWASP-2021-A07, ASVS-4.0.3-2.10.4, ASVS-4.0.3-6.4.1]
+    bindingSpec:
+      binds:
+        - name: sourceFiles
+          kind: glob
+          hints:
+            nextjs: "**/*.{ts,tsx,js,jsx,mjs} | next.config.* | .env.example"
+            fastify: "**/*.{ts,js,mjs} | **/config/**"
+            python: "**/*.py | **/settings*.py | **/config*.{py,toml,yaml,yml}"
+      languages: [ts, js, py, yaml, json]
+    fallbackQuestion: Is a real credential, key or token written as a literal in this file instead of being read at runtime?
+    allowedLiterals: [process.env, os.environ, os.getenv, "-----BEGIN", password, secret, token, api_key, apiKey]
+
+  # --- Logging ----------------------------------------------------------------
+  - catalogId: SEC-LOG-001
+    intent: Logs never record credentials, tokens or other sensitive values.
+    criterion: >-
+      Log statements do not write passwords, session identifiers, access or
+      refresh tokens, API keys, or full request bodies and headers that may
+      carry them; sensitive values are omitted or masked before logging.
+    severity: MEDIUM
+    standardRefs: [CWE-532, OWASP-2021-A09, ASVS-4.0.3-7.1.1, ASVS-4.0.3-7.1.2]
+    bindingSpec:
+      binds:
+        - name: logCalls
+          kind: symbol
+          hints:
+            nextjs: "console.log | console.error | logger.info | logger.error | log.info | log.error"
+            fastify: "request.log | fastify.log | logger.info | logger.error | console.log"
+            python: "logging.info | logging.error | logger.info | logger.error | logger.debug | print"
+      languages: [ts, js, py]
+    fallbackQuestion: Can this log statement write a password, token, session identifier, API key or a raw request body or header set?
+    allowedLiterals: [password, token, authorization, Authorization, cookie, Cookie, secret, apiKey, api_key, headers, body, redact]
+
+  # --- Session and cookies ----------------------------------------------------
+  - catalogId: SEC-SESS-001
+    intent: Session cookies carry the protective attributes.
+    criterion: >-
+      Cookies that carry a session identifier or authentication token are set
+      with HttpOnly, with Secure outside local development, and with a SameSite
+      value of Lax or Strict.
+    severity: MEDIUM
+    standardRefs: [CWE-614, CWE-1004, CWE-1275, OWASP-2021-A05, ASVS-4.0.3-3.4.1, ASVS-4.0.3-3.4.2, ASVS-4.0.3-3.4.3]
+    bindingSpec:
+      binds:
+        - name: cookieWrites
+          kind: symbol
+          hints:
+            nextjs: "cookies().set | response.cookies.set | Set-Cookie | serialize"
+            fastify: "reply.setCookie | @fastify/cookie | @fastify/session | Set-Cookie"
+            python: "set_cookie | SESSION_COOKIE_SECURE | SESSION_COOKIE_HTTPONLY | SESSION_COOKIE_SAMESITE"
+      languages: [ts, js, py]
+    fallbackQuestion: Is this session or auth cookie set with HttpOnly, Secure (outside local development) and SameSite Lax or Strict?
+    allowedLiterals: [HttpOnly, httpOnly, httponly, Secure, secure, SameSite, sameSite, samesite, Lax, lax, Strict, strict, None, Set-Cookie]
+
+  - catalogId: SEC-SESS-002
+    intent: Signed tokens are verified, with the algorithm fixed by the server.
+    criterion: >-
+      A signed token received from a caller (for example a JWT) is verified
+      with its signature, expiry and expected algorithm before any claim is
+      trusted; decoding without verification is never used for an access
+      decision, and the unsigned algorithm is never accepted.
+    severity: HIGH
+    standardRefs: [CWE-347, CWE-345, OWASP-2021-A02, ASVS-4.0.3-3.5.3]
+    bindingSpec:
+      binds:
+        - name: tokenDecoding
+          kind: symbol
+          hints:
+            nextjs: "jwt.verify | jwt.decode | jwtVerify | decodeJwt | getToken"
+            fastify: "jwt.verify | jwt.decode | request.jwtVerify | fastify.jwt.decode"
+            python: "jwt.decode | jwt.get_unverified_claims | verify_signature | algorithms"
+      languages: [ts, js, py]
+    fallbackQuestion: Is this token's signature, expiry and algorithm verified before its claims are used, with the algorithm fixed by the server?
+    allowedLiterals: [algorithms, none, verify_signature, jwt.decode, decodeJwt, exp]
+
+  # --- CSRF -------------------------------------------------------------------
+  - catalogId: SEC-CSRF-001
+    intent: State-changing requests authenticated by cookies are protected against cross-site forgery.
+    criterion: >-
+      A state-changing request that the server authenticates through an
+      ambient credential (a cookie) is accepted only with an anti-forgery
+      control: a per-session token, a verified Origin or Referer header, or a
+      SameSite cookie policy that blocks cross-site sends. Safe methods never
+      change state.
+    severity: MEDIUM
+    standardRefs: [CWE-352, OWASP-2021-A01, ASVS-4.0.3-4.2.2]
+    bindingSpec:
+      binds:
+        - name: mutatingRoutes
+          kind: glob
+          hints:
+            nextjs: "{app,src/app}/**/route.{ts,js} | **/actions.{ts,js} | middleware.{ts,js}"
+            fastify: "**/routes/**/*.{ts,js} | **/app.{ts,js} | **/server.{ts,js}"
+            python: "**/{routes,routers,views,api}/**/*.py | **/views.py | **/settings*.py"
+      languages: [ts, js, py]
+    fallbackQuestion: Is this cookie-authenticated state-changing request protected by a CSRF token, an Origin check, or a SameSite policy that blocks cross-site sends?
+    allowedLiterals: [POST, PUT, PATCH, DELETE, Origin, Referer, csrf, csrf_exempt, "@fastify/csrf-protection", SameSite]
+
+  # --- Open redirects ---------------------------------------------------------
+  - catalogId: SEC-REDIR-001
+    intent: Redirects never send users to a destination chosen freely by the caller.
+    criterion: >-
+      When a redirect target comes from the request, the application accepts
+      only relative paths on its own origin or destinations on an allow-list,
+      and rejects everything else (including protocol-relative and absolute
+      URLs to other hosts).
+    severity: MEDIUM
+    standardRefs: [CWE-601, OWASP-2021-A01, ASVS-4.0.3-5.1.5]
+    bindingSpec:
+      binds:
+        - name: redirects
+          kind: symbol
+          hints:
+            nextjs: "redirect | NextResponse.redirect | router.push | Response.redirect | callbackUrl"
+            fastify: "reply.redirect | Location"
+            python: "redirect | RedirectResponse | HttpResponseRedirect | url_for | next"
+      languages: [ts, js, py]
+    fallbackQuestion: Can the caller set this redirect target to another host without an allow-list or same-origin check?
+    allowedLiterals: [Location, next, returnTo, redirect, callbackUrl, "//"]
+
+  # --- Cryptography -----------------------------------------------------------
+  - catalogId: SEC-CRYPTO-001
+    intent: Secret values are compared in constant time.
+    criterion: >-
+      Comparisons between a caller-supplied value and a secret (API key,
+      webhook signature, HMAC, reset or verification token) use a
+      constant-time comparison function, never ordinary string or buffer
+      equality.
+    severity: MEDIUM
+    standardRefs: [CWE-208, OWASP-2021-A02]
+    bindingSpec:
+      binds:
+        - name: secretComparisons
+          kind: symbol
+          hints:
+            nextjs: "=== | !== | == | timingSafeEqual | createHmac"
+            fastify: "=== | !== | == | timingSafeEqual | createHmac"
+            python: "== | != | hmac.compare_digest | secrets.compare_digest"
+      languages: [ts, js, py]
+    fallbackQuestion: Is this comparison between a caller-supplied value and a secret (token, signature, key) done with ordinary equality instead of a constant-time function?
+    allowedLiterals: [timingSafeEqual, compare_digest, hmac.compare_digest, "===", "=="]
+
+  - catalogId: SEC-CRYPTO-002
+    intent: Security tokens come from a cryptographically secure random source.
+    criterion: >-
+      Session identifiers, reset and verification tokens, API keys, nonces and
+      other values that must be unguessable are generated with a
+      cryptographically secure random generator, never with a general-purpose
+      pseudo-random function or a timestamp.
+    severity: HIGH
+    standardRefs: [CWE-338, CWE-330, OWASP-2021-A02, ASVS-4.0.3-6.3.1, ASVS-4.0.3-3.2.2]
+    bindingSpec:
+      binds:
+        - name: randomSources
+          kind: symbol
+          hints:
+            nextjs: "Math.random | randomBytes | randomUUID | crypto.getRandomValues | Date.now"
+            fastify: "Math.random | randomBytes | randomUUID | crypto.getRandomValues | Date.now"
+            python: "random.random | random.choice | random.randint | secrets.token_urlsafe | uuid.uuid1 | time.time"
+      languages: [ts, js, py]
+    fallbackQuestion: Is this value that must be unguessable generated with a general-purpose random function or a timestamp instead of a secure generator?
+    allowedLiterals: [Math.random, randomBytes, randomUUID, getRandomValues, secrets, random.random, uuid4, uuid1]
+
+  # --- Security headers and CORS ----------------------------------------------
+  - catalogId: SEC-HDR-001
+    intent: HTML responses carry the standard browser security headers.
+    criterion: >-
+      The application sets, on every HTML response, a content security policy,
+      a policy that forbids framing by other origins, a no-sniff content type
+      option, and (over HTTPS) a strict transport security header.
+    severity: MEDIUM
+    standardRefs: [CWE-693, CWE-1021, OWASP-2021-A05, ASVS-4.0.3-14.4.3, ASVS-4.0.3-14.4.4, ASVS-4.0.3-14.4.5, ASVS-4.0.3-14.4.7]
+    bindingSpec:
+      binds:
+        - name: responseConfig
+          kind: glob
+          hints:
+            nextjs: "next.config.{js,ts,mjs} | middleware.{ts,js} | src/middleware.{ts,js} | proxy.{ts,js} | src/proxy.{ts,js}"
+            fastify: "**/app.{ts,js} | **/server.{ts,js} | **/plugins/**/*.{ts,js}"
+            python: "**/settings*.py | **/app.py | **/main.py | **/middleware*.py"
+      languages: [ts, js, py]
+    fallbackQuestion: Does this configuration set a content security policy, forbid cross-origin framing, set nosniff and set HSTS for HTML responses?
+    allowedLiterals: [Content-Security-Policy, X-Frame-Options, frame-ancestors, X-Content-Type-Options, nosniff, Strict-Transport-Security, DENY, SAMEORIGIN, "@fastify/helmet", helmet, SECURE_HSTS_SECONDS, X_FRAME_OPTIONS]
+
+  - catalogId: SEC-HDR-002
+    intent: Cross-origin access is limited to trusted origins.
+    criterion: >-
+      Cross-origin resource sharing allows only an explicit list of trusted
+      origins; the server never reflects an arbitrary request Origin and never
+      combines a wildcard or reflected origin with credentials.
+    severity: MEDIUM
+    standardRefs: [CWE-942, CWE-346, OWASP-2021-A05, ASVS-4.0.3-14.5.3]
+    bindingSpec:
+      binds:
+        - name: corsConfig
+          kind: symbol
+          hints:
+            nextjs: "Access-Control-Allow-Origin | Access-Control-Allow-Credentials | headers() | cors"
+            fastify: "@fastify/cors | origin | credentials | Access-Control-Allow-Origin"
+            python: "CORSMiddleware | CORS | CORS_ALLOWED_ORIGINS | CORS_ALLOW_ALL_ORIGINS | allow_origins"
+      languages: [ts, js, py]
+    fallbackQuestion: Does this CORS setup allow any origin (wildcard or reflected) while also allowing credentials?
+    allowedLiterals: [Access-Control-Allow-Origin, Access-Control-Allow-Credentials, Origin, "*", "origin: true", credentials, allow_credentials, CORS_ALLOW_ALL_ORIGINS]
+
+  # --- File uploads -----------------------------------------------------------
+  - catalogId: SEC-UPLOAD-001
+    intent: Uploaded files are bounded in size and checked for type, and stored under server-chosen names.
+    criterion: >-
+      File upload handlers enforce a maximum size, accept only an allow-list of
+      file types checked on the server (not only the client-declared type), and
+      store the file under a name the server generates, outside any path that
+      serves or executes it directly.
+    severity: MEDIUM
+    standardRefs: [CWE-434, CWE-400, OWASP-2021-A04, ASVS-4.0.3-12.1.1, ASVS-4.0.3-12.2.1, ASVS-4.0.3-12.3.1, ASVS-4.0.3-12.5.2]
+    bindingSpec:
+      binds:
+        - name: uploadHandlers
+          kind: symbol
+          hints:
+            nextjs: "formData | File | Blob | multer | busboy | formidable"
+            fastify: "@fastify/multipart | request.file | request.files | request.parts"
+            python: "UploadFile | request.files | FileField | FileStorage | save"
+      languages: [ts, js, py]
+    fallbackQuestion: Does this upload handler enforce a size limit, check the file type on the server, and store the file under a server-generated name?
+    allowedLiterals: [limits, fileSize, maxFileSize, MAX_CONTENT_LENGTH, DATA_UPLOAD_MAX_MEMORY_SIZE, mimetype, content_type, Content-Type, filename]
+
+  # --- Error handling ---------------------------------------------------------
+  - catalogId: SEC-ERR-001
+    intent: Error responses never expose internal details.
+    criterion: >-
+      Responses to clients on failure carry a generic message (and at most a
+      correlation identifier); stack traces, exception messages from lower
+      layers, query text, file paths and configuration values are logged on
+      the server only.
+    severity: MEDIUM
+    standardRefs: [CWE-209, CWE-497, OWASP-2021-A05, ASVS-4.0.3-7.4.1]
+    bindingSpec:
+      binds:
+        - name: errorResponses
+          kind: symbol
+          hints:
+            nextjs: "catch | error.message | error.stack | NextResponse.json | Response.json"
+            fastify: "setErrorHandler | reply.send | reply.code | error.message | error.stack"
+            python: "except | exception_handler | errorhandler | traceback | str(e) | repr(e)"
+      languages: [ts, js, py]
+    fallbackQuestion: Does this error path send a stack trace, raw exception message or other internal detail to the client?
+    allowedLiterals: [message, stack, error.message, error.stack, traceback, str(e), "500"]
+
+  - catalogId: SEC-ERR-002
+    intent: Debug modes and developer tooling are off in production.
+    criterion: >-
+      Framework debug modes, verbose error pages, interactive debuggers and
+      development-only endpoints are disabled or unreachable in the production
+      configuration, and are enabled only by an explicit development setting.
+    severity: MEDIUM
+    standardRefs: [CWE-489, CWE-215, OWASP-2021-A05, ASVS-4.0.3-14.3.2]
+    bindingSpec:
+      binds:
+        - name: runtimeConfig
+          kind: glob
+          hints:
+            nextjs: "next.config.{js,ts,mjs} | **/*.config.{ts,js} | Dockerfile"
+            fastify: "**/app.{ts,js} | **/server.{ts,js} | **/config/**/*.{ts,js} | Dockerfile"
+            python: "**/settings*.py | **/app.py | **/main.py | **/wsgi.py | **/asgi.py | Dockerfile"
+      languages: [ts, js, py]
+    fallbackQuestion: Can this configuration run in production with a debug mode, verbose error page or development-only endpoint enabled?
+    allowedLiterals: [DEBUG, debug, NODE_ENV, production, development, FLASK_DEBUG, reload]

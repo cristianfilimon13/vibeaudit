@@ -1,0 +1,27 @@
+# Self-hosted VibeAudit. From the repo root:
+#   ./scripts/init-env.sh
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# The services (db, redis, migrate, web, worker) are in
+# docker-compose.prod.services.yml. This file includes them with .env.production
+# as the env file for `${…}`. Compose reads only `.env` for `${…}` by default,
+# and the stack needs the generated values when it parses the file: the
+# passwords, FS_PROJECT_ROOT for the read-only mount, the volume names and the
+# published port.
+#
+# Precedence for `${…}`: a variable from the shell wins, then a `.env` next to
+# this file (the dev setup), then .env.production. In a checkout that has a dev
+# `.env`, pass `--env-file .env.production` so the dev values stay out.
+#
+# VIBEAUDIT_ENV_FILE points the stack at another env file;
+# scripts/smoke-docker.sh uses it to run an isolated copy.
+#
+# The fixed project name keeps this stack apart from the dev stack
+# (docker-compose.yml). Without it, Compose names the project after the folder,
+# and both stacks would share the containers of `db` and `redis`. `-p` and
+# COMPOSE_PROJECT_NAME still override it.
+name: vibeaudit-selfhost
+
+include:
+  - path: docker-compose.prod.services.yml
+    env_file: ${VIBEAUDIT_ENV_FILE:-.env.production}

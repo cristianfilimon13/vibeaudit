@@ -1,0 +1,32 @@
+node_modules
+# The CLI lockfile's own install, when someone runs `npm install` there.
+docker/agent-clis/node_modules
+.next
+# Every env file: .env, .env.local, .env.production, .env.example, backups,
+# at the root and in any subfolder.
+.env*
+**/.env*
+.git
+.github
+.vscode
+.idea
+.DS_Store
+# All of docs/, which covers the planning folders docs/0[0-8]_*.
+docs
+tests
+playwright-report
+test-results
+coverage
+logs
+repos
+# Redis TLS material for a rediss:// setup stays on the host.
+certs
+*.log
+# Database backups made in the checkout (SELF-HOSTING.md → Back up and restore).
+*.dump
+vibeaudit-*.commit
+README.md
+*.md
+.claude
+.husky
+src/generated

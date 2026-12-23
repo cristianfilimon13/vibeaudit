@@ -1,0 +1,15 @@
+# Dev-only override — auto-loaded by `docker compose up` when present.
+#
+# Publishes the data-tier host ports for local development only. These are kept
+# OUT of docker-compose.yml so production (which composes
+# docker-compose.yml + docker-compose.prod.yml, never this file) leaves db +
+# redis internal-only. A prod override cannot un-publish a port declared in the
+# base file, so the base must declare none.
+services:
+  db:
+    ports:
+      - "127.0.0.1:5448:5432"
+
+  redis:
+    ports:
+      - "127.0.0.1:6382:6379"

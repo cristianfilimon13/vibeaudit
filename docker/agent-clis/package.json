@@ -1,0 +1,8 @@
+{
+  "name": "vibeaudit-agent-clis",
+  "private": true,
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.330",
+    "@openai/codex": "0.169.0"
+  }
+}

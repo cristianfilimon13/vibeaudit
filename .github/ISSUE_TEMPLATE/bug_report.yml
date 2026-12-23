@@ -1,0 +1,88 @@
+name: Bug report
+description: Something in VibeAudit does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A vulnerability does not go here: report it privately, as SECURITY.md describes.
+        Remove secrets, tokens and private code from logs before you paste them.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw. Paste the error message, if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a filesystem project on a repo with ...
+        2. Start an audit with the Claude CLI engine
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release, or the output of `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Setup
+      options:
+        - Self-hosted Docker stack (docker-compose.prod.yml)
+        - Dev setup (npm run dev)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Audit engine
+      description: Pick the engine of the run, if the bug is about an audit.
+      options:
+        - Not about an audit
+        - Claude CLI
+        - Codex CLI
+        - Claude API or Claude SDK
+        - OpenRouter
+    validations:
+      required: false
+  - type: dropdown
+    id: source
+    attributes:
+      label: Project source
+      options:
+        - Not about a project
+        - Filesystem
+        - GitHub personal access token
+        - GitHub App
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Host OS, Docker and Compose versions (`docker compose version`), browser.
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: For example `docker compose -f docker-compose.prod.yml logs --tail 200 worker`.
+      render: text
+    validations:
+      required: false

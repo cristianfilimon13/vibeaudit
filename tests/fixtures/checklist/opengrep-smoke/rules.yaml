@@ -1,0 +1,17 @@
+# Smoke fixture. Two rules on purpose: the wrapper sorts on
+# (ruleId, path, startLine, startCol), so the output mixes rule ids and paths.
+# Rule ids carry a dot, like the real `${checkKey}.inventory` ids — Opengrep
+# must report them verbatim, with no path prefix.
+rules:
+  - id: smoke.route-handler
+    languages: [typescript]
+    severity: INFO
+    message: Route handler $VERB
+    pattern: |
+      export async function $VERB(...) { ... }
+
+  - id: smoke.prisma-call
+    languages: [typescript]
+    severity: WARNING
+    message: Prisma call $MODEL.$METHOD
+    pattern: prisma.$MODEL.$METHOD(...)

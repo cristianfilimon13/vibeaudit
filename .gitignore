@@ -1,0 +1,100 @@
+# dependencies
+/node_modules
+/docker/agent-clis/node_modules
+/.pnpm-store
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+/test-results
+/playwright-report
+/blob-report
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+# Database backups (SELF-HOSTING.md → Back up and restore). They hold password
+# hashes and encrypted tokens. The .commit file next to a dump names the
+# commit it was made on.
+*.dump
+vibeaudit-*.commit
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files — ignore every env file except the committed template.
+# `.env*` covers .env, .env.local, .env.production, .env.development,
+# .env.*.local and .env.bak* (secret-shaped backups must never be committed).
+# `!.env.example` keeps the sanitized template tracked.
+.env*
+!.env.example
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# logs
+/logs/*.log
+/logs/*.log.*
+/logs/*.json
+!/logs/.gitkeep
+
+# prisma
+/src/generated/prisma
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# storage
+/storage/
+
+# github integration — default CLONE_BASE_DIR
+/repos/
+
+# code graph index (generated per-repo)
+.audit-graph/
+
+# Dev worker singleton lock
+.worker.pid
+
+# Local planning pipeline — epics and notes stay on the maintainer's machine.
+# Only docs/00_reference/ is published.
+docs/00_ideas/
+docs/01_backlog/
+docs/02_in_progress/
+docs/03_dev_done/
+docs/04_review/
+docs/05_testing/
+docs/06_ready/
+docs/07_released/
+docs/08_parked/
+
+# Playwright auth state
+tests/e2e/fixtures/storageState.json
+
+# Redis TLS certificates for a TLS Redis. Never committed.
+certs/redis/*.crt
+certs/redis/*.key
+certs/redis/*.pem

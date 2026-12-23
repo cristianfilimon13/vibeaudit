@@ -1,0 +1,404 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ─── Brand tokens ─────────────────────────────────────────────────── */
+:root {
+  /* Ink — warm graphite, 12 steps */
+  --ink-1000: #0B0A09;
+  --ink-900:  #171513;
+  --ink-800:  #252220;
+  --ink-700:  #3A3733;
+  --ink-600:  #5A5550;
+  --ink-500:  #807A73;
+  --ink-400:  #A8A29A;
+  --ink-300:  #CFC9C0;
+  --ink-200:  #E8E3DA;
+  --ink-100:  #F2EEE6;
+  --ink-50:   #F8F5EF;
+  --ink-0:    #FBFAF6;
+
+  /* Amber — brand accent, 8 steps */
+  --amber-700: #7A4A0A;
+  --amber-600: #A86915;
+  --amber-500: #D08A1F;
+  --amber-400: #E5A23A;
+  --amber-300: #F2BC65;
+  --amber-200: #F7D49A;
+  --amber-100: #FCEAC7;
+  --amber-50:  #FDF5E6;
+
+  /* Grade scale — A→E (E is the canonical lowest; F kept as a legacy alias) */
+  --grade-a: #3F8F5C;
+  --grade-b: #7BAE3A;
+  --grade-c: #D4A526;
+  --grade-d: #D87029;
+  --grade-e: #C0382B;
+  --grade-f: #C0382B;
+
+  /* Severity — finding pills */
+  --severity-info:     #5A8FAE;
+  --severity-low:      #3F8F5C;
+  --severity-medium:   #D4A526;
+  --severity-high:     #D87029;
+  --severity-critical: #C0382B;
+  --severity-info-alpha:     rgb(90 143 174 / 12%);
+  --severity-low-alpha:      rgb(63 143 92 / 12%);
+  --severity-medium-alpha:   rgb(212 165 38 / 12%);
+  --severity-high-alpha:     rgb(216 112 41 / 12%);
+  --severity-critical-alpha: rgb(192 56 43 / 12%);
+
+  /* Spacing — 4px base */
+  --sp-0:  0px;
+  --sp-1:  4px;
+  --sp-2:  8px;
+  --sp-3:  12px;
+  --sp-4:  16px;
+  --sp-5:  20px;
+  --sp-6:  24px;
+  --sp-8:  32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+  --sp-20: 80px;
+  --sp-24: 96px;
+
+  /* Radius */
+  --r-pill: 999px;
+  --r-severity: 4px;
+  --r-button: 6px;
+  --r-input: 7px;
+  --r-card: 8px;
+  --r-card-md: 10px;
+  --r-card-lg: 12px;
+  --r-hero: 16px;
+  --r-sm:   var(--r-severity);
+  --r-md:   var(--r-button);
+  --r-lg:   var(--r-card-md);
+  --r-xl:   var(--r-card-lg);
+  --r-2xl:  var(--r-hero);
+  --r-full: var(--r-pill);
+
+  /* Elevation */
+  --e-0: none;
+  --e-toggle-thumb: 0 1px 2px rgba(0,0,0,.2);
+  --e-hero-card: 0 18px 50px rgba(11,10,9,.16);
+  --e-1: var(--e-toggle-thumb);
+  --e-2: var(--e-hero-card);
+  --e-3: var(--e-hero-card);
+
+  /* Font stacks */
+  --f-display: var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --f-body:    var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --f-mono:    var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Motion */
+  --dur-fast:       120ms;
+  --dur-standard:   220ms;
+  --dur-deliberate: 480ms;
+  --ease-out:   cubic-bezier(.4,0,.2,1);
+  --ease-pop:   cubic-bezier(.2,.7,.3,1);
+  --ease-grade: cubic-bezier(.16,1,.3,1);
+}
+
+/* Dark elevation uses slightly more opaque shadows */
+.dark {
+  --e-toggle-thumb: 0 1px 2px rgba(0,0,0,.45);
+  --e-hero-card: 0 18px 50px rgba(0,0,0,.45);
+  --e-1: var(--e-toggle-thumb);
+  --e-2: var(--e-hero-card);
+  --e-3: var(--e-hero-card);
+}
+
+/* ─── Shadcn / semantic vars ───────────────────────────────────────── */
+:root {
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  /* 0.52, not the stock 0.556: on --muted the stock grey is 4.35:1, under
+     the 4.5:1 that small text needs. 0.52 is 5.05:1. */
+  --muted-foreground: oklch(0.52 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: hsl(0 0% 98%);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --radius: 0.45rem;
+  --chart-1: oklch(0.6 0.18 250);
+  --chart-2: oklch(0.7 0.18 35);
+  --chart-3: oklch(0.65 0.18 150);
+  --chart-4: oklch(0.55 0.15 320);
+  --chart-5: oklch(0.75 0.15 80);
+  --sidebar-background: hsl(0 0% 98%);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: oklch(0.985 0 0);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: hsl(0 0% 98%);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.55 0.2 250);
+  --chart-2: oklch(0.7 0.2 35);
+  --chart-3: oklch(0.6 0.18 150);
+  --chart-4: oklch(0.5 0.15 320);
+  --chart-5: oklch(0.65 0.15 80);
+  --sidebar-background: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar: oklch(0.205 0 0);
+}
+
+@keyframes va-pulse {
+  0%, 100% { transform: scale(0.8); opacity: 0.85; }
+  50%       { transform: scale(1.15); opacity: 1; }
+}
+
+@theme inline {
+  /* Brand — ink */
+  --color-ink-1000: var(--ink-1000);
+  --color-ink-900:  var(--ink-900);
+  --color-ink-800:  var(--ink-800);
+  --color-ink-700:  var(--ink-700);
+  --color-ink-600:  var(--ink-600);
+  --color-ink-500:  var(--ink-500);
+  --color-ink-400:  var(--ink-400);
+  --color-ink-300:  var(--ink-300);
+  --color-ink-200:  var(--ink-200);
+  --color-ink-100:  var(--ink-100);
+  --color-ink-50:   var(--ink-50);
+  --color-ink-0:    var(--ink-0);
+
+  /* Brand — amber */
+  --color-amber-700: var(--amber-700);
+  --color-amber-600: var(--amber-600);
+  --color-amber-500: var(--amber-500);
+  --color-amber-400: var(--amber-400);
+  --color-amber-300: var(--amber-300);
+  --color-amber-200: var(--amber-200);
+  --color-amber-100: var(--amber-100);
+  --color-amber-50:  var(--amber-50);
+
+  /* Brand — grade */
+  --color-grade-a: var(--grade-a);
+  --color-grade-b: var(--grade-b);
+  --color-grade-c: var(--grade-c);
+  --color-grade-d: var(--grade-d);
+  --color-grade-e: var(--grade-e);
+  --color-grade-f: var(--grade-f);
+
+  /* Brand — severity */
+  --color-severity-info:     var(--severity-info);
+  --color-severity-low:      var(--severity-low);
+  --color-severity-medium:   var(--severity-medium);
+  --color-severity-high:     var(--severity-high);
+  --color-severity-critical: var(--severity-critical);
+  --color-severity-info-alpha:     var(--severity-info-alpha);
+  --color-severity-low-alpha:      var(--severity-low-alpha);
+  --color-severity-medium-alpha:   var(--severity-medium-alpha);
+  --color-severity-high-alpha:     var(--severity-high-alpha);
+  --color-severity-critical-alpha: var(--severity-critical-alpha);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-heading: var(--font-heading);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@keyframes va-live-dot {
+  0%, 100% { opacity: .45; transform: scale(.75); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+    scroll-behavior: smooth;
+  }
+
+  /* Reduced motion: spinners, pulses, live dots and transitions stop at
+     their resting state, so a running indicator stays visible, only static.
+     0.01ms, not 0, so transitionend and animationend still fire.
+     Inside the base layer, !important beats the utilities layer too. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .t-display-xl {
+    font-family: var(--f-display);
+    font-size: 56px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+  }
+  .t-display-lg {
+    font-family: var(--f-display);
+    font-size: 40px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+  }
+  .t-h1 {
+    font-family: var(--f-display);
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .t-h2 {
+    font-family: var(--f-display);
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+  }
+  .t-h3 {
+    font-family: var(--f-display);
+    font-size: 18px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+  .t-body-lg {
+    font-family: var(--f-body);
+    font-size: 16px;
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 1.6;
+  }
+  .t-body-md {
+    font-family: var(--f-body);
+    font-size: 14px;
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 1.6;
+  }
+  .t-body-sm {
+    font-family: var(--f-body);
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 1.55;
+  }
+  .t-caption {
+    font-family: var(--f-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1.4;
+  }
+}
+
+@layer utilities {
+  .tracking-tight-2 {
+    letter-spacing: -0.02em;
+  }
+  .tracking-tight-3 {
+    letter-spacing: -0.025em;
+  }
+  .stage-bg-v3 {
+    background-image:
+      radial-gradient(
+        ellipse at 30% 20%,
+        rgba(208, 138, 31, 0.08),
+        transparent 50%
+      ),
+      radial-gradient(
+        ellipse at 80% 80%,
+        rgba(216, 112, 41, 0.05),
+        transparent 50%
+      );
+  }
+}

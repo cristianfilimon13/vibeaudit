@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
+  <!-- Same mark as LogoMark (src/components/redesign/chrome/logo-mark.tsx), hex values from globals.css brand tokens. -->
+  <style>
+    .i9 { fill: #171513; }
+    .i7 { fill: #3A3733; }
+    .i5 { fill: #807A73; }
+    @media (prefers-color-scheme: dark) {
+      .i9 { fill: #F2EEE6; }
+      .i7 { fill: #CFC9C0; }
+      .i5 { fill: #A8A29A; }
+    }
+  </style>
+  <rect x="2.5" y="10" width="3.2" height="13" rx="1.6" fill="#D08A1F" />
+  <rect x="7.8" y="6" width="3.2" height="17" rx="1.6" fill="#E5A23A" />
+  <rect class="i9" x="13.1" y="3" width="3.2" height="20" rx="1.6" />
+  <rect class="i7" x="18.4" y="7" width="3.2" height="16" rx="1.6" />
+  <rect class="i5" x="23.7" y="12" width="3.2" height="11" rx="1.6" />
+</svg>

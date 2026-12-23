@@ -1,0 +1,15 @@
+/* Reinforces Playwright's toHaveScreenshot defaults (animations: "disabled",
+   caret: "hide"), so no frame depends on animation or caret timing. Applied globally
+   via expect.toHaveScreenshot.stylePath in playwright.visual.config.ts. */
+*, *::before, *::after {
+  animation-play-state: paused !important;
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+}
+
+* {
+  caret-color: transparent !important;
+}

@@ -1,0 +1,8 @@
+# Release archives include the public reference and assets, even if a local
+# planning document was tracked before the ignore rules were added.
+/docs/00_ideas export-ignore
+/docs/00_ideas/** export-ignore
+/docs/0[1-8]_* export-ignore
+/docs/0[1-8]_*/** export-ignore
+/docs/99_deleted export-ignore
+/docs/99_deleted/** export-ignore

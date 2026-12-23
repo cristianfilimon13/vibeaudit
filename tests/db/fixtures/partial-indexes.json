@@ -1,0 +1,53 @@
+{
+  "description": "Every partial index of the schema. Prisma does not model partial indexes, so they live only in the raw SQL of prisma/migrations/0001_init. Extracted before the squash from the old migrations with `grep -h 'CREATE.*INDEX' -A3 prisma/migrations/*/migration.sql`, filtered on WHERE. `sourceMigration` and `sourcePredicate` are the last migration that created the index and its predicate as written there (the history stays in vibeaudit). `predicate` and `indexdef` are what pg_indexes returned on a database built from all the old migrations. tests/db/migrations/init-partial-indexes.test.ts checks them against the live schema. A new partial index goes into this list in the same change.",
+  "indexes": [
+    {
+      "index": "audit_results_live_run_prompt_key",
+      "table": "audit_results",
+      "sourceMigration": "20260622130200_epic_d_auditresult_partial_unique",
+      "sourcePredicate": "\"deletedAt\" IS NULL",
+      "predicate": "(\"deletedAt\" IS NULL)",
+      "indexdef": "CREATE UNIQUE INDEX audit_results_live_run_prompt_key ON public.audit_results USING btree (\"auditRunId\", \"auditPromptId\") WHERE (\"deletedAt\" IS NULL)"
+    },
+    {
+      "index": "audit_runs_one_active_per_project",
+      "table": "audit_runs",
+      "sourceMigration": "20260930120100_epic49_run_slot_index",
+      "sourcePredicate": "status IN ('PREPARING_CLONE', 'PREPARING_INDEX', 'PREPARING_PROMPTS', 'PREPARING_CHECKLIST', 'PENDING', 'RUNNING', 'PARSING', 'REFINING', 'RECONCILING', 'AWAITING_CHECKLIST_APPROVAL') AND \"deletedAt\" IS NULL",
+      "predicate": "((status = ANY (ARRAY['PREPARING_CLONE'::\"AuditRunStatus\", 'PREPARING_INDEX'::\"AuditRunStatus\", 'PREPARING_PROMPTS'::\"AuditRunStatus\", 'PREPARING_CHECKLIST'::\"AuditRunStatus\", 'PENDING'::\"AuditRunStatus\", 'RUNNING'::\"AuditRunStatus\", 'PARSING'::\"AuditRunStatus\", 'REFINING'::\"AuditRunStatus\", 'RECONCILING'::\"AuditRunStatus\", 'AWAITING_CHECKLIST_APPROVAL'::\"AuditRunStatus\"])) AND (\"deletedAt\" IS NULL))",
+      "indexdef": "CREATE UNIQUE INDEX audit_runs_one_active_per_project ON public.audit_runs USING btree (\"projectId\") WHERE ((status = ANY (ARRAY['PREPARING_CLONE'::\"AuditRunStatus\", 'PREPARING_INDEX'::\"AuditRunStatus\", 'PREPARING_PROMPTS'::\"AuditRunStatus\", 'PREPARING_CHECKLIST'::\"AuditRunStatus\", 'PENDING'::\"AuditRunStatus\", 'RUNNING'::\"AuditRunStatus\", 'PARSING'::\"AuditRunStatus\", 'REFINING'::\"AuditRunStatus\", 'RECONCILING'::\"AuditRunStatus\", 'AWAITING_CHECKLIST_APPROVAL'::\"AuditRunStatus\"])) AND (\"deletedAt\" IS NULL))"
+    },
+    {
+      "index": "checklist_versions_one_approved_per_project",
+      "table": "checklist_versions",
+      "sourceMigration": "20260930035751_epic49_checklist_models",
+      "sourcePredicate": "status = 'APPROVED' AND \"deletedAt\" IS NULL",
+      "predicate": "((status = 'APPROVED'::\"ChecklistVersionStatus\") AND (\"deletedAt\" IS NULL))",
+      "indexdef": "CREATE UNIQUE INDEX checklist_versions_one_approved_per_project ON public.checklist_versions USING btree (\"projectId\") WHERE ((status = 'APPROVED'::\"ChecklistVersionStatus\") AND (\"deletedAt\" IS NULL))"
+    },
+    {
+      "index": "checklist_versions_one_draft_per_project",
+      "table": "checklist_versions",
+      "sourceMigration": "20260930035751_epic49_checklist_models",
+      "sourcePredicate": "status = 'DRAFT' AND \"deletedAt\" IS NULL",
+      "predicate": "((status = 'DRAFT'::\"ChecklistVersionStatus\") AND (\"deletedAt\" IS NULL))",
+      "indexdef": "CREATE UNIQUE INDEX checklist_versions_one_draft_per_project ON public.checklist_versions USING btree (\"projectId\") WHERE ((status = 'DRAFT'::\"ChecklistVersionStatus\") AND (\"deletedAt\" IS NULL))"
+    },
+    {
+      "index": "findings_live_fingerprint_key",
+      "table": "findings",
+      "sourceMigration": "20260622130000_epic_d_soft_delete_finding_auditresult",
+      "sourcePredicate": "\"deletedAt\" IS NULL",
+      "predicate": "(\"deletedAt\" IS NULL)",
+      "indexdef": "CREATE UNIQUE INDEX findings_live_fingerprint_key ON public.findings USING btree (\"auditResultId\", source, fingerprint) WHERE (\"deletedAt\" IS NULL)"
+    },
+    {
+      "index": "projects_live_user_name_key",
+      "table": "projects",
+      "sourceMigration": "20261125120000_project_name_live_unique",
+      "sourcePredicate": "\"deletedAt\" IS NULL",
+      "predicate": "(\"deletedAt\" IS NULL)",
+      "indexdef": "CREATE UNIQUE INDEX projects_live_user_name_key ON public.projects USING btree (\"userId\", name) WHERE (\"deletedAt\" IS NULL)"
+    }
+  ]
+}

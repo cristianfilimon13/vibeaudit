@@ -1,0 +1,45 @@
+# gitleaks false positives, ignored by fingerprint (`<file>:<rule>:<line>`).
+# Each entry was checked by hand: it is a test fixture, not a real credential.
+# A new match fails CI. Fix it or, if it is a fixture, add its fingerprint here
+# after you check it. Do not quote the matched value in a comment: gitleaks
+# scans this file too.
+#
+# A directory-mode fingerprint holds the path as the command line gives it, so
+# every entry is listed twice:
+#   - relative, for `gitleaks dir .` from the repo root (CI, local binary);
+#   - `/repo/...`, for `docker run -v "$PWD:/repo" zricethezav/gitleaks dir /repo`.
+
+# Placeholder API token (a sequential hex run) in a redaction test.
+tests/unit/lib/audit-refinement/evidence/reviewer-evidence-backfill.test.ts:generic-api-key:140
+/repo/tests/unit/lib/audit-refinement/evidence/reviewer-evidence-backfill.test.ts:generic-api-key:140
+
+# Fake GitHub PAT (an alphabet + digit run) in a redaction test.
+tests/unit/lib/audit-refinement/secret/export-markdown-leak.test.ts:github-pat:20
+/repo/tests/unit/lib/audit-refinement/secret/export-markdown-leak.test.ts:github-pat:20
+
+# Fake GitHub token prefix (an alphabet + digit run) in a redaction test.
+tests/unit/lib/static-analyzers-runner.test.ts:generic-api-key:262
+/repo/tests/unit/lib/static-analyzers-runner.test.ts:generic-api-key:262
+
+# Fake GitHub App client secret (a sequential hex run) in the manifest test:
+# the conversion response and the env values it maps to.
+tests/unit/github/app-manifest.test.ts:generic-api-key:40
+/repo/tests/unit/github/app-manifest.test.ts:generic-api-key:40
+tests/unit/github/app-manifest.test.ts:generic-api-key:174
+/repo/tests/unit/github/app-manifest.test.ts:generic-api-key:174
+
+# A short canary used to check that Git arguments never contain the test token.
+tests/unit/github/repo-manager.test.ts:generic-api-key:114
+/repo/tests/unit/github/repo-manager.test.ts:generic-api-key:114
+
+# A sequential test key in a synthetic file-read error.
+tests/unit/lib/audit/failure-text.test.ts:generic-api-key:47
+/repo/tests/unit/lib/audit/failure-text.test.ts:generic-api-key:47
+
+# Quoted test values. The same example also tests case-sensitive matching.
+tests/unit/lib/audit/secret-redaction.test.ts:generic-api-key:147
+/repo/tests/unit/lib/audit/secret-redaction.test.ts:generic-api-key:147
+tests/unit/lib/audit/secret-redaction.test.ts:generic-api-key:165
+/repo/tests/unit/lib/audit/secret-redaction.test.ts:generic-api-key:165
+tests/unit/lib/audit/secret-redaction.test.ts:generic-api-key:275
+/repo/tests/unit/lib/audit/secret-redaction.test.ts:generic-api-key:275
