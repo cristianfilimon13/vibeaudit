@@ -59,6 +59,14 @@ describe("reviewer cache keying", () => {
     ).toBe(`audit:refinement:reviewer:${hash}`);
   });
 
+  it("separates verdicts by CLI and model", () => {
+    const finding = { projectId: "p", findingFingerprint: "fp", snippetHash: "snippet" };
+    const keys = ["claude_cli:one", "claude_cli:two", "codex_cli:one"].map(
+      model => getReviewerCacheKey({ ...finding, model })
+    );
+    expect(new Set(keys).size).toBe(3);
+  });
+
   it("changes the key when the snippet changes", () => {
     const firstHash = createHash("sha256").update("first").digest("hex");
     const secondHash = createHash("sha256").update("second").digest("hex");

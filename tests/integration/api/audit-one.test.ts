@@ -51,11 +51,13 @@ const mockProjectFindUnique = vi.hoisted(() => vi.fn());
 const mockApiUsageAggregate = vi.hoisted(() => vi.fn());
 const mockAuditRunFindFirst = vi.hoisted(() => vi.fn());
 const mockResolveAuditBackend = vi.hoisted(() => vi.fn());
+const mockReadSetting = vi.hoisted(() => vi.fn());
 // The BYOK pre-flight reads the user's stored Anthropic key.
 const mockUserFindUnique = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    appSetting: { findUnique: mockReadSetting },
     project: {
       findFirst: (...a: unknown[]) => mockProjectFindFirst(...a),
       findUnique: (...a: unknown[]) => mockProjectFindUnique(...a),
@@ -327,6 +329,10 @@ describe("POST /api/projects/[id]/audit-one — BYOK pre-flight", () => {
   });
 
   it("starts a BYOK re-audit with a valid key, without the instance cap", async () => {
+    mockAuditRunFindFirst.mockImplementation(async ({ where }) => isActiveRunQuery(where)
+      ? null
+      : { id: "completed-1", engine: "codex_cli", engineModel: "old-model", keySource: "managed" }
+    );
     mockUserFindUnique.mockResolvedValue({
       anthropicApiKeyEncrypted: "enc",
       anthropicApiKeyStatus: "valid",
@@ -337,6 +343,31 @@ describe("POST /api/projects/[id]/audit-one — BYOK pre-flight", () => {
     expect(res.status).toBe(202);
     expect(mockApiUsageAggregate).not.toHaveBeenCalled();
     expect(mockResolveAuditBackend).toHaveBeenCalledWith(undefined, { allowMissingApiKey: true });
+    const job = mockQueueAdd.mock.calls[0][1];
+    expect(job).toMatchObject({ engine: "claude_api", engineModel: null, keySource: "byok" });
+    expect(job).not.toHaveProperty("apiKey");
+    expect(job).not.toHaveProperty("anthropicApiKeyEncrypted");
+  });
+});
+
+describe("POST /api/projects/[id]/audit-one — CLI model snapshot", () => {
+  it.each([
+    ["codex_cli", "codex_cli", "old-model", "old-model"],
+    ["codex_cli", "codex_cli", "@default", "@default"],
+    ["claude_cli", "claude_cli", "opus[1m]", "opus[1m]"],
+    ["claude_cli", "claude_cli", null, "new-model"],
+    ["codex_cli", "claude_cli", "old-model", "new-model"],
+    ["openrouter", "codex_cli", "x-ai/grok-4.6", "new-model"],
+  ])("re-audits %s on %s with the right model (stored %s)", async (original, engine, model, expected) => {
+    mockResolveAuditBackend.mockResolvedValue({ engine });
+    mockReadSetting.mockResolvedValueOnce({ value: "new-model" });
+    mockAuditRunFindFirst.mockImplementation(async ({ where }) => isActiveRunQuery(where)
+      ? null
+      : { id: "completed-1", status: "COMPLETED", branch: "main", engine: original, engineModel: model }
+    );
+    const res = await POST(makeReq({ domain: "SECURITY", runId: "completed-1" }), makeCtx("p1"));
+    expect(res.status).toBe(202);
+    expect(mockQueueAdd.mock.calls[0][1].engineModel).toBe(expected);
   });
 });
 
@@ -369,14 +400,27 @@ describe("POST /api/projects/[id]/audit-one — the OpenRouter model", () => {
     );
   });
 
-  // The worker runs `job.engineModel ?? run.engineModel`, so a request without
+  // For the same engine, a request without
   // a model re-audits on the model the re-scored run stores. The cap must price
   // that model, not the default curated one.
+  it("never prices an inherited CLI model on OpenRouter", async () => {
+    mockAuditRunFindFirst.mockImplementation(async ({ where }) =>
+      isActiveRunQuery(where)
+        ? null
+        : { id: "completed-1", branch: "main", engine: "claude_cli", engineModel: "opus" }
+    );
+    const res = await POST(makeReq({ domain: "SECURITY" }), makeCtx("p1"));
+    expect(res.status).toBe(202);
+    expect(computeModelEstimate).toHaveBeenCalledWith({
+      engine: "openrouter", model: undefined, domainCount: 1, comparative: false,
+    });
+  });
+
   it("prices the model of the latest completed run when the request names none", async () => {
     mockAuditRunFindFirst.mockImplementation(async ({ where }) =>
       isActiveRunQuery(where)
         ? null
-        : { id: "completed-1", branch: "main", engineModel: "x-ai/grok-4.6" }
+        : { id: "completed-1", branch: "main", engine: "openrouter", engineModel: "x-ai/grok-4.6" }
     );
 
     const res = await POST(makeReq({ domain: "SECURITY" }), makeCtx("p1"));
@@ -399,7 +443,7 @@ describe("POST /api/projects/[id]/audit-one — the OpenRouter model", () => {
     mockAuditRunFindFirst.mockImplementation(async ({ where }) => {
       if (isActiveRunQuery(where)) return null;
       if (where?.id === "named-1") {
-        return { id: "named-1", branch: "main", status: "COMPLETED", engineModel: "x-ai/grok-4.6" };
+        return { id: "named-1", branch: "main", status: "COMPLETED", engine: "openrouter", engineModel: "x-ai/grok-4.6" };
       }
       return { id: "completed-1", branch: "main", engineModel: null };
     });

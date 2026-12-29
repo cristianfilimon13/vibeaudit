@@ -1,3 +1,5 @@
+import { cliModelLabel } from "./cli-model";
+import { isCliEngine } from "./engine-helpers";
 import { getOpenRouterModel } from "@/lib/audit/openrouter-models";
 
 /**
@@ -33,6 +35,9 @@ export function formatAuditEngineLabel(
 
   const baseLabel =
     AUDIT_ENGINE_DISPLAY_LABELS[engine as AuditEngineKey] ?? engine;
+  if (isCliEngine(engine as AuditEngineKey) && engineModel) {
+    return `${baseLabel} · ${cliModelLabel(engineModel)}`;
+  }
   if (engine !== "openrouter" || !engineModel) {
     return baseLabel;
   }

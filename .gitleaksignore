@@ -33,8 +33,8 @@ tests/unit/github/repo-manager.test.ts:generic-api-key:114
 /repo/tests/unit/github/repo-manager.test.ts:generic-api-key:114
 
 # A sequential test key in a synthetic file-read error.
-tests/unit/lib/audit/failure-text.test.ts:generic-api-key:47
-/repo/tests/unit/lib/audit/failure-text.test.ts:generic-api-key:47
+tests/unit/lib/audit/failure-text.test.ts:generic-api-key:48
+/repo/tests/unit/lib/audit/failure-text.test.ts:generic-api-key:48
 
 # Quoted test values. The same example also tests case-sensitive matching.
 tests/unit/lib/audit/secret-redaction.test.ts:generic-api-key:147

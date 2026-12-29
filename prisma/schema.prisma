@@ -488,9 +488,8 @@ model AuditRun {
   status               AuditRunStatus       @default(PENDING)
   triggeredBy          String               @default("manual")
   engine               AuditEngine?
-  // Model id for multi-model engines (e.g. "mimo/mimo-v2.5-pro" on
-  // openrouter). null for single-model engines (claude_*, codex_cli). Generic
-  // (not `openrouterModel`) so a future multi-model engine needs no new migration.
+  // OpenRouter or CLI model selected at launch. Codex "@default" omits --model.
+  // Legacy CLI runs with null use the current instance setting.
   engineModel          String?
   keySource            String? // managed | byok
   overallGrade         String?

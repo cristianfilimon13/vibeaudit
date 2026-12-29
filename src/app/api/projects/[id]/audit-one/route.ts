@@ -20,7 +20,7 @@ import { validateEnv } from "@/lib/env";
 import { acquireProjectLock } from "@/lib/queue/project-lock";
 import { getAuditQueue } from "@/lib/queue/audit-queue";
 import { gateLaunchSelection, resolveEngineSelection } from "@/lib/audit/launch-gate";
-import { isOpenRouterEngine } from "@/lib/audit/engine-helpers";
+import { isCliEngine, isOpenRouterEngine, modelForDomain } from "@/lib/audit/engine-helpers";
 import { checkProjectGithubAccess, githubAccessErrorResponse } from "@/lib/github/repo-access";
 import { branchOfRun } from "@/lib/audit/run-branch";
 import { RUN_SLOT_STATUSES } from "@/lib/audit/run-statuses";
@@ -142,7 +142,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const namedRun = namedRunId
       ? await prisma.auditRun.findFirst({
           where: { id: namedRunId, projectId, deletedAt: null },
-          select: { id: true, branch: true, status: true, engineModel: true },
+          select: { id: true, branch: true, status: true, engine: true, engineModel: true },
         })
       : null;
     if (namedRunId && !namedRun) return notFound("Audit run");
@@ -161,18 +161,17 @@ export async function POST(request: NextRequest, context: RouteContext) {
       engineModel: parsed.data.engineModel,
     });
     if (selection instanceof NextResponse) return selection;
-    const { engine, engineModel, keySource } = selection;
+    const { engine, keySource } = selection;
 
     // audit-one re-scores one domain of a COMPLETED report in place (the run
     // stays COMPLETED): the run the request names, else the one behind the
-    // project's grade. Resolve it before the cost gate: the worker runs
-    // `job.engineModel ?? run.engineModel`, so the estimate prices that model.
+    // project's grade. Resolve the report before pricing the worker's model.
     const targetRun =
       namedRun ??
       (await prisma.auditRun.findFirst({
         where: { projectId, ...LAST_COMPLETED_RUN_ARGS.where },
         orderBy: LAST_COMPLETED_RUN_ARGS.orderBy,
-        select: { id: true, branch: true, engineModel: true },
+        select: { id: true, branch: true, engine: true, engineModel: true },
       }));
     if (!targetRun) {
       // Nothing to re-score. Don't spin up a fresh single-domain RUNNING run here: the
@@ -182,6 +181,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return conflict("Run a full audit before re-auditing a single domain");
     }
 
+    const model = modelForDomain(engine, selection.engineModel, targetRun);
+    // Pin the CLI snapshot in the job. OpenRouter keeps the distinction between
+    // an explicit pick and inheriting the report's model.
+    const engineModel = isCliEngine(engine) ? model : selection.engineModel;
+
     // Only OpenRouter needs the dynamic per-model estimate; every other engine
     // uses the flat single-domain table cost.
     const auditEstimate = isOpenRouterEngine(engine)
@@ -189,7 +193,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
           (
             await computeModelEstimate({
               engine,
-              model: engineModel ?? targetRun.engineModel ?? undefined,
+              model: model ?? undefined,
               domainCount: 1,
               comparative: false,
             })
@@ -197,7 +201,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         )
       : estimateJobCost("AUDIT_SINGLE");
 
-    const refusal = await gateLaunchSelection(project, session, selection, {
+    const refusal = await gateLaunchSelection(project, session, { engine, engineModel, keySource }, {
       estimatedCost: auditEstimate.plus(estimateDomainMatchOverhead()),
     });
     if (refusal) return refusal;
@@ -272,6 +276,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
           singleDomain: domain,
           engine,
           engineModel,
+          keySource,
           auditOneLockToken: lockToken,
           auditOneUserId: session.user.id,
         },

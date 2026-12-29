@@ -23,10 +23,11 @@ export function getReviewerCacheKey(input: {
   projectId: string;
   findingFingerprint: string;
   snippetHash: string;
+  model?: string;
 }) {
   const hash = createHash("sha256")
     .update(
-      `${input.projectId}:${input.findingFingerprint}:${input.snippetHash}:${PROMPT_VERSION}:${getQualityModel()}`
+      `${input.projectId}:${input.findingFingerprint}:${input.snippetHash}:${PROMPT_VERSION}:${input.model ?? getQualityModel()}`
     )
     .digest("hex");
   return `audit:refinement:reviewer:${hash}`;
@@ -44,11 +45,11 @@ const lockKey = (cacheKey: string) => `${cacheKey}:lock`;
  * same fail-open posture as `readReviewerCache`.
  */
 export async function readReviewerCacheBatch(
-  keys: string[]
+  keys: string[],
+  model = getQualityModel()
 ): Promise<Map<string, ReviewerCacheValue | null>> {
   const result = new Map<string, ReviewerCacheValue | null>();
   if (keys.length === 0) return result;
-  const model = getQualityModel();
   try {
     const raws = await getRedisConnection().mget(...keys);
     keys.forEach((key, i) => {

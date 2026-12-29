@@ -40,5 +40,8 @@ describe("audit engine display labels (MED-4 / MIN-8)", () => {
       "OpenRouter · MiMo V2.5 Pro"
     );
     expect(formatAuditEngineLabel("claude_cli")).toBe("Claude CLI");
+    expect(formatAuditEngineLabel("claude_cli", "opus[1m]")).toBe("Claude CLI · opus[1m]");
+    expect(formatAuditEngineLabel("codex_cli", "@default")).toBe("Codex CLI · Codex default");
+    expect(formatAuditEngineLabel("codex_cli", "gpt-x")).toBe("Codex CLI · gpt-x");
   });
 });

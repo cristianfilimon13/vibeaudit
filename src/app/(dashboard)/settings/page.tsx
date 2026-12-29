@@ -10,6 +10,7 @@ import {
   type GithubCallbackCode,
 } from "@/components/settings/github-integration/types";
 import { isGithubAppEnabled, validateEnv } from "@/lib/env";
+import { getEngineSettings } from "@/lib/audit/engine-settings";
 import { getEmailSetup } from "@/lib/notifications/email-config";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -57,7 +58,10 @@ export default async function SettingsPage({
   // Settings, else the env file). Every user's Notifications note follows the
   // result. Only the super-admin gets the setup, with the key masked; nobody
   // gets the key.
-  const emailSetup = await getEmailSetup();
+  const [emailSetup, engineSettings] = await Promise.all([
+    getEmailSetup(),
+    isSuperAdmin ? getEngineSettings() : null,
+  ]);
 
   return (
     <div className="space-y-5">
@@ -96,6 +100,7 @@ export default async function SettingsPage({
         githubAppSlug={githubAppSlug}
         canCreateGithubApp={canCreateGithubApp}
         emailConfigured={emailSetup.source !== null}
+        engineSettings={engineSettings}
         emailSetup={isSuperAdmin ? emailSetup : null}
         githubNotice={githubNotice}
       />

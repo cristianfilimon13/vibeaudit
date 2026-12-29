@@ -20,6 +20,7 @@ import { resolveClaudeKeyForRun, type ClaudeKeySource } from "@/lib/audit/anthro
 import { resolveAuditBackend } from "@/lib/audit/backend";
 import { isAuditCanceledError } from "@/lib/audit/cancellation";
 import { listRepoFiles } from "@/lib/audit/context-builder";
+import { resolveRunModel } from "@/lib/audit/cli-settings";
 import { isAnthropicKeyEngine } from "@/lib/audit/engine-helpers";
 import { publicFailureNote, publicFailureText, type PublicFailureText } from "@/lib/audit/failure-text";
 import { normalizePath } from "@/lib/audit/lineage/key";
@@ -188,11 +189,12 @@ export async function prepareChecklistRun(
   const plan = buildScanPlan(runnable);
 
   const { engine } = await resolveAuditBackend(run.engine, { allowMissingApiKey: project.useByok });
+  const model = (await resolveRunModel(engine, run.engineModel)) ?? undefined;
   const keyConfig = await resolveJudgeKey(run, auditRunId, engine);
   const judge = createJudgeSession({
     projectId: project.id,
     engine,
-    model: run.engineModel ?? undefined,
+    model,
     repoPath,
     keyConfig,
     budgetUsd: validateEnv().CHECKLIST_JUDGE_BUDGET_USD,
@@ -214,7 +216,7 @@ export async function prepareChecklistRun(
     checklistVersion: version.version,
     codeRef,
     codeRefKind,
-    judgeModel: judgeModelKey(engine, run.engineModel ?? undefined),
+    judgeModel: judgeModelKey(engine, model),
     judgePromptVersion: JUDGE_PROMPT_VERSION,
     counts: emptyCounts() as unknown as Prisma.InputJsonValue,
   };

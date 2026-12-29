@@ -71,6 +71,10 @@ vi.mock("@/lib/audit/backend", () => ({
   resolveAuditBackend: vi.fn(),
 }));
 
+vi.mock("@/lib/crypto/anthropic-key-encryption", () => ({
+  decryptAnthropicKey: () => "test-user-key",
+}));
+
 vi.mock("@/lib/audit/context-builder", () => ({
   buildContext: vi.fn(),
   createContextSession: vi.fn(() => ({ filesByRepo: new Map(), checkoutPromises: new Map() })),
@@ -258,8 +262,10 @@ const mockTransaction = vi.fn((write: (tx: typeof transactionClient) => Promise<
   write(transactionClient)
 );
 
+const readModel = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    appSetting: { findUnique: readModel },
     $transaction: (write: (tx: typeof transactionClient) => Promise<unknown>) => mockTransaction(write),
     auditRun: {
       findUnique: (...args: unknown[]) => mockAuditRunFindUnique(...args),
@@ -454,6 +460,7 @@ const staticReport: StaticAnalyzerReport = {
 beforeEach(() => {
   vi.clearAllMocks();
 
+  readModel.mockResolvedValue(null);
   mockAuditRunFindUnique.mockResolvedValue({
     id: "run-1",
     branch: null,
@@ -631,7 +638,7 @@ describe("runAudit", () => {
     } };
     const project = { ...mockProject, config };
     mockAuditRunFindUnique.mockResolvedValue({
-      id: "run-1", status: "RUNNING", branch: null, project, results: [],
+      id: "run-1", status: "RUNNING", branch: null, project, engine: "claude_cli", engineModel: "opus[1m]", results: [],
     });
     mockAuditPromptFindMany.mockResolvedValue([makePrompt("ARCHITECTURE"), makePrompt("SECURITY")]);
     mockResolveAuditBackend.mockResolvedValue({ engine: "claude_cli", backend: "claude_cli", source: "database" });
@@ -648,17 +655,21 @@ describe("runAudit", () => {
     expect(committed.auditPromptId).toBe("prompt-ARCHITECTURE");
     expect(committed.gradeRefined).toBeTruthy();
     mockAuditRunFindUnique.mockResolvedValue({
-      id: "run-1", status: "RUNNING", branch: null, project, results: [{
+      id: "run-1", status: "RUNNING", branch: null, project, engine: "claude_cli", engineModel: "opus[1m]", results: [{
         id: "result-1", grade: committed.grade, gradeRefined: committed.gradeRefined,
         auditPrompt: { domain: "ARCHITECTURE" },
       }],
     });
+    expect(mockSendPromptViaCli.mock.calls[0][3]?.model).toBe("opus[1m]");
+    readModel.mockResolvedValue({ value: "new-setting" });
     mockSendPromptViaCli.mockClear();
     mockAuditResultCreate.mockClear();
 
     await runAudit("run-1", { continueRun: true, signal: new AbortController().signal });
 
     expect(mockSendPromptViaCli).toHaveBeenCalledOnce();
+    expect(mockSendPromptViaCli.mock.calls[0][3]?.model).toBe("opus[1m]");
+    expect(readModel).not.toHaveBeenCalled();
     expect(mockAuditResultCreate).toHaveBeenCalledOnce();
     expect(mockAuditResultCreate.mock.calls[0][0].data.auditPromptId).toBe("prompt-SECURITY");
     expect(mockAuditResultUpdate).not.toHaveBeenCalled();
@@ -701,7 +712,7 @@ describe("runAudit", () => {
       userId: "user-1",
       auditRunId: "run-1",
       engine: "claude_api",
-      engineModel: undefined,
+      engineModel: null,
       keySource: "managed",
       signal: expect.any(AbortSignal),
     });
@@ -734,8 +745,11 @@ describe("runAudit", () => {
       userId: "user-1",
       auditRunId: "run-1",
       engine: "codex_cli",
-      engineModel: null,
+      engineModel: "@default",
       keySource: "managed",
+    });
+    expect(mockAuditRunUpdate).toHaveBeenCalledWith({
+      where: { id: "run-1" }, data: expect.objectContaining({ engineModel: "@default" }),
     });
   });
 
@@ -2635,6 +2649,94 @@ describe("runSingleDomain cancellation", () => {
     });
   }
 
+  function completedCodexRun() {
+    mockAuditRunFindFirst.mockResolvedValue({
+      id: "run-1", status: "COMPLETED", engine: "codex_cli", engineModel: "@default",
+      projectId: "project-1", branch: null, keySource: "managed",
+    });
+  }
+
+  it("keeps the stored CLI snapshot even when an older worker payload supplies a newer setting", async () => {
+    completedCodexRun();
+    mockResolveAuditBackend.mockResolvedValue({ engine: "codex_cli", backend: "codex_cli", source: "database" });
+    await runSingleDomain("project-1", AuditDomain.ARCHITECTURE, {
+      auditRunId: "run-1", engine: "codex_cli", engineModel: "later-model",
+    });
+    expect(mockSendPromptViaCodexCli.mock.calls[0][3]?.model).toBe("@default");
+    const selection = { engine: "codex_cli", engineModel: "@default", keySource: "managed" };
+    expect(mockRefineAuditRun.mock.calls[0][1].selection).toEqual(selection);
+    expect(mockRunDomainMatch.mock.calls[0][0]).toMatchObject(selection);
+  });
+
+  it.each(["claude_api", "claude_sdk"] as const)("keeps the authorized BYOK payer when switching from CLI to %s", async (engine) => {
+    completedCodexRun();
+    mockResolveAuditBackend.mockResolvedValue({ engine, backend: engine, source: "database" });
+    mockUserFindUnique.mockResolvedValue({ anthropicApiKeyEncrypted: "encrypted", anthropicApiKeyStatus: "valid" });
+    await runSingleDomain("project-1", AuditDomain.ARCHITECTURE, {
+      auditRunId: "run-1", engine, keySource: "byok",
+    });
+    expect(mockResolveAuditBackend).toHaveBeenCalledWith(engine, { allowMissingApiKey: true });
+    const options = engine === "claude_api" ? mockSendPrompt.mock.calls[0][2] : mockSendPromptViaSdk.mock.calls[0][3];
+    expect(options).toMatchObject({ keySource: "byok", apiKey: "test-user-key" });
+    const selection = { engine, engineModel: null, keySource: "byok" };
+    expect(mockRefineAuditRun.mock.calls[0][1].selection).toEqual(selection);
+    expect(mockRunDomainMatch.mock.calls[0][0]).toMatchObject(selection);
+    expect(mockAuditRunUpdate).not.toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ keySource: expect.anything() }),
+    }));
+  });
+
+  it("does not charge the instance for an older CLI-to-API job with no payer decision", async () => {
+    completedCodexRun();
+    await expect(runSingleDomain("project-1", AuditDomain.ARCHITECTURE, {
+      auditRunId: "run-1", engine: "claude_api",
+    })).rejects.toThrow(/start the re-audit again/i);
+    expect(mockSendPrompt).not.toHaveBeenCalled();
+    expect(mockAuditRunUpdate).not.toHaveBeenCalled();
+  });
+
+  it("keeps a managed launch on the instance even when the report and project both use BYOK", async () => {
+    mockAuditRunFindFirst.mockResolvedValue({
+      id: "run-1", status: "COMPLETED", engine: "claude_api", engineModel: null,
+      projectId: "project-1", branch: null, keySource: "byok",
+    });
+    mockProjectFindFirst.mockResolvedValue({ ...mockProject, useByok: true });
+    await runSingleDomain("project-1", AuditDomain.ARCHITECTURE, {
+      auditRunId: "run-1", engine: "claude_api", keySource: "managed",
+    });
+    expect(mockResolveAuditBackend).toHaveBeenCalledWith("claude_api", { allowMissingApiKey: false });
+    expect(mockSendPrompt.mock.calls[0][2]).not.toHaveProperty("apiKey");
+    expect(mockRefineAuditRun.mock.calls[0][1].selection.keySource).toBe("managed");
+    expect(mockRunDomainMatch.mock.calls[0][0].keySource).toBe("managed");
+  });
+
+  it("never falls back to managed funds if the BYOK key is removed after launch", async () => {
+    completedCodexRun();
+    mockUserFindUnique.mockResolvedValue(null);
+    await expect(runSingleDomain("project-1", AuditDomain.ARCHITECTURE, {
+      auditRunId: "run-1", engine: "claude_api", keySource: "byok",
+    })).rejects.toThrow(/no Anthropic API key/i);
+    expect(mockSendPrompt).not.toHaveBeenCalled();
+    expect(mockRefineAuditRun).not.toHaveBeenCalled();
+    expect(mockRunDomainMatch).not.toHaveBeenCalled();
+  });
+
+  it("switches a domain from OpenRouter to Codex without inheriting the OpenRouter model", async () => {
+    mockAuditRunFindFirst.mockResolvedValue({
+      id: "run-1", status: "COMPLETED", engine: "openrouter", engineModel: "x-ai/grok-4.6",
+      projectId: "project-1", branch: null, keySource: "managed",
+    });
+    mockResolveAuditBackend.mockResolvedValue({ engine: "codex_cli", backend: "codex_cli", source: "database" });
+    readModel.mockResolvedValue({ value: "current-codex" });
+    await runSingleDomain("project-1", AuditDomain.ARCHITECTURE, {
+      auditRunId: "run-1", engine: "codex_cli",
+    });
+    expect(mockSendPromptViaCodexCli.mock.calls[0][3]?.model).toBe("current-codex");
+    const selection = { engine: "codex_cli", engineModel: "current-codex", keySource: "managed" };
+    expect(mockRefineAuditRun.mock.calls[0][1].selection).toEqual(selection);
+    expect(mockRunDomainMatch.mock.calls[0][0]).toMatchObject(selection);
+  });
+
   it("watches a run it owns and passes the signal to refinement and to the domain match", async () => {
     runInStatus("RUNNING");
     const controller = new AbortController();
@@ -2647,6 +2749,7 @@ describe("runSingleDomain cancellation", () => {
     expect(vi.mocked(materializeFsWorkingCopy).mock.calls[0][1]?.signal).toBe(controller.signal);
     expect(mockRefineAuditRun).toHaveBeenCalledWith("run-1", {
       scopeAuditResultId: "new-result",
+      selection: { engine: "claude_api", engineModel: null, keySource: "managed" },
       signal: controller.signal,
     });
     expect(mockRunDomainMatch).toHaveBeenCalledTimes(1);
@@ -2682,7 +2785,9 @@ describe("runSingleDomain cancellation", () => {
     await runSingleDomain("project-1", AuditDomain.ARCHITECTURE, { auditRunId: "run-1" });
 
     expect(mockWatchRunCancellation).not.toHaveBeenCalled();
-    expect(mockRefineAuditRun).toHaveBeenCalledWith("run-1", { scopeAuditResultId: "new-result" });
+    expect(mockRefineAuditRun).toHaveBeenCalledWith("run-1", {
+      scopeAuditResultId: "new-result", selection: { engine: "claude_api", engineModel: null, keySource: "managed" },
+    });
     expect(mockRunDomainMatch.mock.calls[0][0]).not.toHaveProperty("signal");
   });
 

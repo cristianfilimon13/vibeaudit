@@ -25,7 +25,14 @@ const db = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     auditRun: { findUnique: async () => db.run, updateMany: db.updateMany },
-    auditResult: { findMany: async () => db.results },
+    auditResult: {
+      findMany: async ({ where }: { where: { auditPrompt?: { domain: { in: string[] } } } }) => {
+        const domains = where.auditPrompt?.domain.in;
+        return (db.results as ResultRow[]).filter(
+          (row) => !domains || domains.includes(row.auditPrompt.domain),
+        );
+      },
+    },
     finding: { groupBy: async () => severityGroups(db.findings) },
   },
 }));
@@ -41,6 +48,7 @@ vi.mock("@/lib/logger", () => ({
   },
 }));
 
+import { publicFailureText } from "@/lib/audit/failure-text";
 import { runAudit } from "@/lib/audit/runner";
 import { severityGroups } from "@tests/helpers/severity-groups";
 
@@ -61,12 +69,12 @@ function evaluated(domain: AuditDomain, gradeRefined = "B", markdownRaw = "# Rep
 }
 
 /** The placeholder the runner writes when a domain exhausts its attempts. */
-function failed(domain: AuditDomain): ResultRow {
+function failed(domain: AuditDomain, reason = "Domain audit failed."): ResultRow {
   return {
     ...evaluated(domain),
     gradeRefined: null,
     findingsCompleteAt: null,
-    markdownRaw: `# ${domain} Audit Failed\n\nError: Domain audit failed.`,
+    markdownRaw: `# ${domain} Audit Failed\n\nError: ${reason}`,
   };
 }
 
@@ -139,6 +147,53 @@ describe("finalizing a run counts the domains it set out to audit", () => {
       expect(db.updateMany).not.toHaveBeenCalled();
     },
   );
+
+  describe("the text the owner reads on a failed run", () => {
+    const REFUSED =
+      'Codex refused the model "gpt-5.4" on this account. Set CODEX_CLI_MODEL to a model you can use, then restart the worker.';
+    const NO_REPORT = "The engine returned no audit report. Nothing from this answer was saved.";
+    const GENERIC = "Domain audit failed. The details are in the server log (run run-1).";
+    const IN_THE_LOG = "The details are in the server log (run run-1).";
+
+    async function ownerText(plan: AuditDomain[][], results: ResultRow[]): Promise<string> {
+      const error: unknown = await finalize(plan, results).catch((caught: unknown) => caught);
+      return publicFailureText(error, { phase: "audit", runId: "run-1" });
+    }
+
+    it("gives the reason that every failed domain has", async () => {
+      expect(
+        await ownerText(
+          [["SECURITY"], ["PERFORMANCE", "DEVOPS"]],
+          [evaluated("SECURITY"), failed("PERFORMANCE", REFUSED), failed("DEVOPS", REFUSED)],
+        ),
+      ).toBe(`2/3 domains failed. ${REFUSED}`);
+    });
+
+    it.each<[string, () => ResultRow[]]>([
+      ["different reasons", () => [failed("SECURITY", REFUSED), failed("DEVOPS", NO_REPORT)]],
+      ["a reason only the log knows", () => [failed("SECURITY", GENERIC), failed("DEVOPS", GENERIC)]],
+      [
+        "a text that is not public",
+        () => [failed("SECURITY", "open /srv/repo"), failed("DEVOPS", "open /srv/repo")],
+      ],
+      ["a domain with no result", () => [failed("SECURITY", REFUSED)]],
+    ])("points to the log for %s", async (_what, results) => {
+      expect(await ownerText([["SECURITY", "DEVOPS"]], results())).toBe(
+        `2/2 domains failed. ${IN_THE_LOG}`,
+      );
+    });
+
+    it("reads the newest result of a domain", async () => {
+      const older = failed("SECURITY", NO_REPORT);
+      expect(await ownerText([["SECURITY"]], [older, failed("SECURITY", REFUSED)])).toBe(
+        `1/1 domains failed. ${REFUSED}`,
+      );
+    });
+
+    it("keeps the generic text for a run with no domain", async () => {
+      expect(await ownerText([[]], [])).toBe(`Audit failed. ${IN_THE_LOG}`);
+    });
+  });
 
   it("counts a finished report that quotes the failure text as a success", async () => {
     const data = await finalize(

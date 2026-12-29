@@ -111,6 +111,21 @@ describe("refineAuditRun — BYOK key threading", () => {
     expect(ctx.apiKey).toBe("sk-test");
   });
 
+  it("charges the scoped API review to its authorized payer, leaving the CLI run alone", async () => {
+    const run = buildRun({ engine: "codex_cli", keySource: "managed", status: "COMPLETED" });
+    mockFindUnique.mockResolvedValue(run);
+    mockResolveKey.mockResolvedValue({ source: "byok", apiKey: "user-key" });
+    await refineAuditRun("run-1", {
+      scopeAuditResultId: "result-1",
+      selection: { engine: "claude_api", engineModel: null, keySource: "byok" },
+    });
+    expect(mockResolveKey).toHaveBeenCalledWith(expect.objectContaining({ keySource: "byok" }));
+    expect(mockRunPipeline.mock.calls[0][1]).toMatchObject({
+      engine: "claude_api", keySource: "byok", apiKey: "user-key",
+    });
+    expect(run.keySource).toBe("managed");
+  });
+
   it("managed run: allowMissingApiKey false, keySource managed, no apiKey", async () => {
     mockFindUnique.mockResolvedValue(buildRun({ useByok: false }));
     mockResolveKey.mockResolvedValue({ source: "managed" });

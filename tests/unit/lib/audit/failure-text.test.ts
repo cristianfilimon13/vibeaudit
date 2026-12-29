@@ -16,6 +16,7 @@ import { KeyInvalidError } from "@/lib/audit/anthropic-key";
 import { AuditCanceledError } from "@/lib/audit/cancellation";
 import { CircuitOpenError } from "@/lib/audit/circuit-breaker";
 import { CliOutputTooLargeError } from "@/lib/audit/cli-process";
+import { CodexModelRefusedError } from "@/lib/audit/codex-cli-client";
 import { publicFailureReason } from "@/lib/audit/domain-failure";
 import {
   FAILURE_TEXT_MAX_CHARS,
@@ -278,6 +279,9 @@ describe("publicFailureText — a failed domain", () => {
     ["an output over a limit in MiB", new CliOutputTooLargeError(50 * 1024 * 1024)],
     ["a rejected key", new KeyInvalidError(401)],
     ["an open circuit", new CircuitOpenError()],
+    ["a refused Codex model", new CodexModelRefusedError(RAW_DETAIL, "openai/gpt-5.4:high")],
+    ["a refused Codex default", new CodexModelRefusedError(RAW_DETAIL, undefined)],
+    ["a refused Codex model with an odd name", new CodexModelRefusedError(RAW_DETAIL, "a b")],
     ...integrityReasons.map((reason): [string, unknown] => [
       reason,
       new AnswerIntegrityError(reason, { state: "complete" }, null),

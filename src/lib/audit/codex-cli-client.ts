@@ -3,6 +3,7 @@ import { mkdtemp, readFile, realpath, rm } from "fs/promises";
 import { homedir, tmpdir } from "os";
 import { join } from "path";
 import { AuditCanceledError } from "./cancellation";
+import { CLI_MODEL_NAME, cliFallback, CODEX_DEFAULT_MODEL } from "./cli-model";
 import { buildCliEnv, spawnCliProcess, type CliProcessOutput } from "./cli-process";
 import { log, scrubSecretsFromText } from "@/lib/logger";
 import { validateEnv } from "@/lib/env";
@@ -22,18 +23,10 @@ interface CodexTelemetry {
 //   {"type":"item.completed", ...}
 //   {"type":"turn.completed","usage":{"input_tokens":N,"cached_input_tokens":N,
 //                                     "output_tokens":N,"reasoning_output_tokens":N}}
-// We aggregate usage across all `turn.completed` events (a single exec can run
-// multiple turns when the agent re-prompts itself) and count turn.started for
-// the turnCount. Non-JSON lines (stack traces, info text) are ignored.
-export function parseCodexJsonlEvents(stdout: string): CodexTelemetry {
-  const telemetry: CodexTelemetry = {
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadInputTokens: 0,
-    tokensUsed: 0,
-    turnCount: 0,
-  };
-
+//   {"type":"error","message":"..."}
+//   {"type":"turn.failed","error":{"message":"..."}}
+// Non-JSON lines (stack traces, info text) are ignored.
+function* codexEvents(stdout: string): Generator<Record<string, unknown>> {
   for (const line of stdout.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed.startsWith("{")) continue;
@@ -43,7 +36,23 @@ export function parseCodexJsonlEvents(stdout: string): CodexTelemetry {
     } catch {
       continue;
     }
+    yield event;
+  }
+}
 
+// We aggregate usage across all `turn.completed` events (a single exec can run
+// multiple turns when the agent re-prompts itself) and count turn.started for
+// the turnCount.
+export function parseCodexJsonlEvents(stdout: string): CodexTelemetry {
+  const telemetry: CodexTelemetry = {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadInputTokens: 0,
+    tokensUsed: 0,
+    turnCount: 0,
+  };
+
+  for (const event of codexEvents(stdout)) {
     if (event.type === "turn.started") {
       telemetry.turnCount++;
       continue;
@@ -65,6 +74,45 @@ export function parseCodexJsonlEvents(stdout: string): CodexTelemetry {
 
 function numberOr(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/**
+ * Why a run failed, or null when no event says it. An `error` event can be a
+ * reconnect that worked, so `turn.failed` wins. A warning is an item, not one
+ * of these two events.
+ */
+function codexFailureMessage(stdout: string): string | null {
+  let turnFailed: string | null = null;
+  let lastError: string | null = null;
+  for (const event of codexEvents(stdout)) {
+    if (event.type === "turn.failed") turnFailed = messageOf(event.error) ?? turnFailed;
+    else if (event.type === "error") lastError = messageOf(event) ?? lastError;
+  }
+  return turnFailed ?? lastError;
+}
+
+function messageOf(value: unknown): string | null {
+  if (typeof value !== "object" || value === null || !("message" in value)) return null;
+  return typeof value.message === "string" && value.message ? value.message : null;
+}
+
+const MODEL_REFUSED = /model is not supported when using Codex/;
+
+/** The account that Codex is signed in to cannot use the model. */
+export class CodexModelRefusedError extends Error {
+  readonly publicMessage: string;
+
+  /** Without a model from Settings or the environment, Codex chooses. */
+  constructor(message: string, configured: string | undefined) {
+    super(message);
+    this.name = "CodexModelRefusedError";
+    let model = "its default model";
+    if (configured) {
+      model = CLI_MODEL_NAME.test(configured) ? `the model "${configured}"` : "the configured model";
+    }
+    // `PUBLIC_REASON_FORMS` in domain-failure.ts knows this text.
+    this.publicMessage = `Codex refused ${model} on this account. Choose a different model in Settings → Integrations.`;
+  }
 }
 
 const CODEX_CLI_FALLBACK_PATHS = [
@@ -126,7 +174,7 @@ export async function sendPromptViaCodexCli(
   systemPrompt: string,
   userContent: string,
   repoPath: string,
-  options?: { timeoutMs?: number; reasoningEffort?: string; signal?: AbortSignal }
+  options?: { model?: string; timeoutMs?: number; reasoningEffort?: string; signal?: AbortSignal }
 ): Promise<ClaudeResponse> {
   const signal = options?.signal;
   if (signal?.aborted) {
@@ -138,7 +186,14 @@ export async function sendPromptViaCodexCli(
   const prompt = `${systemPrompt}\n\n${userContent}`;
   const cliPath = resolveCodexCliPath();
   const env = validateEnv();
-  const model = env.CODEX_CLI_MODEL || "gpt-5.4";
+  // No fallback name here: a model that is retired later would fail every call.
+  // Unset, Codex uses the model of its own config, or its own default.
+  const selected = options?.model ?? cliFallback("codex_cli", env).model;
+  const configuredModel = selected === CODEX_DEFAULT_MODEL ? undefined : selected;
+  if (configuredModel !== undefined && !CLI_MODEL_NAME.test(configuredModel)) {
+    throw new Error("Invalid Codex CLI model");
+  }
+  const model = configuredModel ?? "default";
   // Callers (e.g. quality-gate classifications) can request a lighter reasoning
   // effort to keep per-call latency down; audits use the env default ("high").
   const reasoningEffort =
@@ -175,8 +230,7 @@ export async function sendPromptViaCodexCli(
       realRepo,
       "--sandbox",
       "read-only",
-      "--model",
-      model,
+      ...(configuredModel ? ["--model", configuredModel] : []),
       "--config",
       `model_reasoning_effort="${reasoningEffort}"`,
       ...repoIsolationOverrides(realRepo),
@@ -241,20 +295,26 @@ export async function sendPromptViaCodexCli(
       }
 
       try {
-        const output = await readFile(outputPath, "utf-8").catch(() => stdout);
+        // On failure stdout is a JSONL event stream. Only an actual last
+        // message file can count as a usable report after a non-zero exit.
+        const output = await readFile(outputPath, "utf-8").catch(() => code === 0 ? stdout : "");
 
         if (code !== 0 && output.length <= 200) {
           // stdout is the model's audit output — it can echo repo secrets too.
           // Scrub the whole thing, THEN slice: slicing first could cut a secret
           // so its pattern no longer matches and the prefix leaks.
           const scrubbedStdout = scrubSecretsFromText(stdout).slice(0, 600);
-          const error = new Error(
-            `Codex CLI exited with code ${code}: ${
-              stderrTail.slice(0, 200) || scrubbedStdout.slice(0, 200)
-            }`
-          );
+          // stderr always holds warnings, so the failure event comes first.
+          const failure = scrubSecretsFromText(codexFailureMessage(stdout) ?? "").slice(0, 500);
+          const message = `Codex CLI exited with code ${code}: ${
+            failure || stderrTail.slice(0, 200) || scrubbedStdout.slice(0, 200)
+          }`;
+          const error = MODEL_REFUSED.test(failure)
+            ? new CodexModelRefusedError(message, configuredModel)
+            : new Error(message);
           log.apiError("Codex CLI", "exec", error, {
             code,
+            failure,
             stdoutLength: stdout.length,
             stdoutPreview: scrubbedStdout.slice(0, 300),
             stderr: stderrTail.slice(0, 500),

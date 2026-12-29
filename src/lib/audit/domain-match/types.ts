@@ -1,5 +1,6 @@
 import type { FindingSeverity } from "@/generated/prisma";
 import type { AuditEngine } from "@/lib/audit/engine-helpers";
+import type { KeySource } from "@/lib/audit/backend";
 import type { PublicFailureText } from "@/lib/audit/failure-text";
 
 export const DOMAIN_MATCH_ERROR_CODES = [
@@ -42,6 +43,7 @@ export type RunDomainMatchParams = {
   trigger: "REAUDIT" | "ON_DEMAND";
   engine?: AuditEngine | null;
   engineModel?: string | null;
+  keySource?: KeySource;
   /** The run's cancellation signal. A cancel stops the match call and is thrown on, not recorded as a failure. */
   signal?: AbortSignal;
 };

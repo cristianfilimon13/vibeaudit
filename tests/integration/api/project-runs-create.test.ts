@@ -215,7 +215,7 @@ describe("POST /api/projects/[id]/runs — persisted run estimate", () => {
     // The estimate prices the engine the run stores: the deploy's engine here.
     expect(mockComputeRunEstimate).toHaveBeenCalledWith("p1", {
       engine: "claude_cli",
-      model: undefined,
+      model: "sonnet",
       comparative: false,
       prevOpenFindingCount: 0,
     });

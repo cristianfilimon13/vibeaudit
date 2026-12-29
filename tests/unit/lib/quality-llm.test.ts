@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/prisma", async () => ({
+  prisma: { appSetting: (await import("@tests/helpers/app-settings-store")).appSettingsStore.delegate },
+}));
+
 const mockResolveBackend = vi.hoisted(() => vi.fn());
 const mockSendPrompt = vi.hoisted(() => vi.fn());
 const mockSendCli = vi.hoisted(() => vi.fn());
@@ -205,12 +209,14 @@ describe("sendQualityPrompt", () => {
       repoPath: "/repo",
       cliTools: ["Read", "Grep", "Glob"],
       engine: "claude_cli",
+      model: "opus[1m]",
       cliMaxTurns: 5,
     });
 
     expect(result.viaCli).toBe(true);
     expect(mockResolveBackend).not.toHaveBeenCalled();
     expect(mockSendCli).toHaveBeenCalledWith("sys", "user", "/repo", {
+      model: "opus[1m]",
       timeoutMs: 120_000,
       maxTurns: 5,
       tools: ["Read", "Grep", "Glob"],
@@ -227,10 +233,18 @@ describe("sendQualityPrompt", () => {
 
     expect(result.viaCli).toBe(true);
     expect(mockSendCli).toHaveBeenCalledWith("sys", "user", "/repo", {
+      model: "sonnet",
       timeoutMs: 120_000,
       maxTurns: 2,
       tools: [],
     });
+  });
+
+  it("keeps the run model for a Codex quality check", async () => {
+    await sendQualityPrompt("sys", "user", {
+      apiModel: "unused", repoPath: "/repo", cliTools: [], engine: "codex_cli", model: "run-model",
+    });
+    expect(mockSendCodex.mock.calls[0][3]).toMatchObject({ model: "run-model", reasoningEffort: "low" });
   });
 
   it("routes through Codex with low reasoning effort", async () => {
