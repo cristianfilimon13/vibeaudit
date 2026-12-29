@@ -49,6 +49,7 @@ vi.mock("fs/promises", () => ({
 import { log } from "@/lib/logger";
 import type { ClaudeResponse } from "@/lib/audit/claude-client";
 import {
+  CodexModelRefusedError,
   sendPromptViaCodexCli,
   parseCodexJsonlEvents,
 } from "@/lib/audit/codex-cli-client";
@@ -111,7 +112,7 @@ describe("sendPromptViaCodexCli", () => {
     );
 
     expect(response.content).toBe("# Codex audit report");
-    expect(response.model).toBe("codex:gpt-5.4");
+    expect(response.model).toBe("codex:default");
     // No JSONL events in the default stub — telemetry stays zeroed
     expect(response.tokensUsed).toBe(0);
 
@@ -124,8 +125,6 @@ describe("sendPromptViaCodexCli", () => {
         REAL_REPO,
         "--sandbox",
         "read-only",
-        "--model",
-        "gpt-5.4",
         "--config",
         'model_reasoning_effort="high"',
         "--ephemeral",
@@ -134,6 +133,8 @@ describe("sendPromptViaCodexCli", () => {
         "-",
       ])
     );
+    // No model name in the code: it stops working when the model is retired.
+    expect(args).not.toContain("--model");
     expect(args).not.toContain("--ask-for-approval");
     expect(args).toContain("--json");
     expect(options.cwd).toBe(REAL_REPO);
@@ -148,6 +149,15 @@ describe("sendPromptViaCodexCli", () => {
     expect(mockReadFile.mock.invocationCallOrder[0]).toBeLessThan(
       mockRm.mock.invocationCallOrder[0]
     );
+  });
+
+  it.each(["@default", "run-model"])("uses the run selection %s after an env change", async model => {
+    process.env.CODEX_CLI_MODEL = "changed";
+    await sendPromptViaCodexCli("system", "user", "/repo", { model });
+    const args = mockSpawn.mock.calls[0][1];
+    expect(args).not.toContain("changed");
+    if (model === "@default") expect(args).not.toContain("--model");
+    else expect(args[args.indexOf("--model") + 1]).toBe(model);
   });
 
   it("honors Codex CLI env overrides", async () => {
@@ -454,6 +464,110 @@ describe("sendPromptViaCodexCli", () => {
       child.emit("exit", null, "SIGTERM");
       await rejected;
       await vi.waitFor(() => expect(mockRm).toHaveBeenCalled());
+    });
+  });
+
+  // The warnings of a healthy setup always fill stderr, so the cause of a failed
+  // run is the event that ended it. The events are those of codex-cli 0.178.0.
+  describe("the cause of a failed run", () => {
+    const TRUST_WARNING = "warning: Untrusted project-local configuration is disabled.\n";
+    const METADATA_WARNING =
+      '{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Model metadata for `gpt-5.4` not found.","severity":"warning"}}';
+    const REFUSAL = "The 'gpt-5.4' model is not supported when using Codex with a ChatGPT account.";
+    const errorEvent = (message: string) => JSON.stringify({ type: "error", message });
+    const turnFailed = (message: string) =>
+      JSON.stringify({ type: "turn.failed", error: { message } });
+
+    async function failedRun(...events: string[]): Promise<Error> {
+      mockReadFile.mockResolvedValue("");
+      const child = createHangingChild();
+      mockSpawn.mockReturnValue(child);
+      setTimeout(() => {
+        child.stderr.emit("data", Buffer.from(TRUST_WARNING));
+        child.stdout.emit("data", Buffer.from(events.join("\n")));
+        child.emit("exit", 1, null);
+        child.emit("close", 1, null);
+      }, 0);
+      const caught: unknown = await sendPromptViaCodexCli("system", "user", "/repo").catch(
+        (error: unknown) => error
+      );
+      expect(caught).toBeInstanceOf(Error);
+      return caught as Error;
+    }
+
+    it("never treats a long JSONL error stream as the missing last message", async () => {
+      mockReadFile.mockRejectedValueOnce(new Error("ENOENT"));
+      const error = await failedRun(METADATA_WARNING, errorEvent(REFUSAL), turnFailed(REFUSAL));
+      expect(error).toBeInstanceOf(CodexModelRefusedError);
+    });
+
+    it("is the message of turn.failed, in the error and in the log", async () => {
+      const error = await failedRun(
+        METADATA_WARNING,
+        '{"type":"turn.started"}',
+        errorEvent("Reconnecting... 1/5"),
+        turnFailed("You've hit your usage limit.")
+      );
+
+      expect(error.message).toBe("Codex CLI exited with code 1: You've hit your usage limit.");
+      expect(vi.mocked(log.apiError)).toHaveBeenCalledWith(
+        "Codex CLI",
+        "exec",
+        error,
+        expect.objectContaining({ failure: "You've hit your usage limit." })
+      );
+    });
+
+    it("is the last error event when no turn failed", async () => {
+      const error = await failedRun(errorEvent("Reconnecting... 1/5"), errorEvent("stream closed"));
+
+      expect(error.message).toBe("Codex CLI exited with code 1: stream closed");
+    });
+
+    it("is never a warning item: stderr comes next", async () => {
+      const error = await failedRun(METADATA_WARNING);
+
+      expect(error.message).toContain("Untrusted project-local configuration is disabled");
+      expect(error.message).not.toContain("Model metadata");
+    });
+
+    it("has its secrets masked before the cut", async () => {
+      const error = await failedRun(
+        turnFailed(`${"x".repeat(150)} postgres://audit:${"p".repeat(450)}@db.internal:5432/app`)
+      );
+
+      expect(error.message).toContain("***REDACTED***");
+      expect(error.message).not.toContain("pppppppppp");
+      expect(JSON.stringify(vi.mocked(log.apiError).mock.calls)).not.toContain("pppppppppp");
+    });
+
+    it.each([
+      ["the configured model", "gpt-5.4", 'the model "gpt-5.4"'],
+      ["the default model when none is configured", undefined, "its default model"],
+      ["a bracketed name", "gpt[1m]", 'the model "gpt[1m]"'],
+    ])("a refused model gives a public message with %s", async (_what, configured, named) => {
+      if (configured) process.env.CODEX_CLI_MODEL = configured;
+
+      const error = await failedRun(METADATA_WARNING, errorEvent(REFUSAL), turnFailed(REFUSAL));
+
+      expect(error).toBeInstanceOf(CodexModelRefusedError);
+      expect(error.message).toBe(`Codex CLI exited with code 1: ${REFUSAL}`);
+      expect((error as CodexModelRefusedError).publicMessage).toBe(
+        `Codex refused ${named} on this account. Choose a different model in Settings → Integrations.`
+      );
+    });
+
+    it("does not echo arbitrary text in the public message", () => {
+      const error = new CodexModelRefusedError(REFUSAL, "gpt <b>5</b>");
+      expect(error.publicMessage).toBe(
+        "Codex refused the configured model on this account. Choose a different model in Settings → Integrations."
+      );
+    });
+
+    it("any other failure has no public message", async () => {
+      expect(await failedRun(turnFailed("open /srv/private/repo: denied"))).not.toHaveProperty(
+        "publicMessage"
+      );
     });
   });
 

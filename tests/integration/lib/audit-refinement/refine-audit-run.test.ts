@@ -453,7 +453,7 @@ describe("refineAuditRun on a run that an older reviewer rule refined", () => {
     mockPersistRefinement.mockImplementation(persistence.persistRefinement);
     mockEnsureSafeClone.mockResolvedValue(true);
     mockAuditRunUpdateMany.mockResolvedValue({ count: 1 });
-    mockResolveAuditBackend.mockResolvedValue({ engine: "codex_cli" });
+    mockResolveAuditBackend.mockImplementation(async (engine: string) => ({ engine }));
     reviewerAnswers({ verdict: "UNCERTAIN", citation: null });
 
     mockFindUnique.mockImplementation(

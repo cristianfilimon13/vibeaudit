@@ -54,7 +54,7 @@ export function normalizeAuditEngine(value: unknown): AuditEngine | null {
   return null;
 }
 
-function resolveBackendFromEnv(): AuditBackendResolution {
+export function resolveBackendFromEnv(): AuditBackendResolution {
   // Read process.env directly (not validateEnv()): the backend resolver is
   // exercised with process.env mutated per-test, and validateEnv() caches its
   // first result. AUDIT_USE_CLI is declared + validated in env.ts.
@@ -71,12 +71,12 @@ function resolveBackendFromEnv(): AuditBackendResolution {
   return { engine: "claude_cli", backend: "claude_cli", source: "auto" };
 }
 
-function validateBackend(
-  resolution: AuditBackendResolution,
+export function engineUnavailableReason(
+  engine: AuditEngine,
   options?: { allowMissingApiKey?: boolean }
 ): string | null {
   if (
-    isAnthropicKeyEngine(resolution.engine) &&
+    isAnthropicKeyEngine(engine) &&
     !process.env.ANTHROPIC_API_KEY &&
     !options?.allowMissingApiKey
   ) {
@@ -85,7 +85,7 @@ function validateBackend(
   // allowMissingApiKey covers only the Anthropic key: a BYOK project brings its
   // own Anthropic key, never an OpenRouter one, so OpenRouter always needs the
   // platform key.
-  if (isOpenRouterEngine(resolution.engine) && !process.env.OPENROUTER_API_KEY) {
+  if (isOpenRouterEngine(engine) && !process.env.OPENROUTER_API_KEY) {
     return "OpenRouter engine selected but OPENROUTER_API_KEY is missing.";
   }
   return null;
@@ -96,7 +96,9 @@ export async function getPersistedAuditBackend(): Promise<AuditEngine | null> {
     where: { key: AUDIT_ENGINE_SETTING_KEY },
     select: { value: true },
   });
-  return normalizeAuditEngine(setting?.value);
+  const engine = normalizeAuditEngine(setting?.value);
+  if (setting && !engine) log.warn("[AuditBackend] Invalid stored engine, using fallback");
+  return engine;
 }
 
 export async function setPersistedAuditBackend(
@@ -120,7 +122,7 @@ export async function resolveAuditBackend(
       backend: normalizedPreferred,
       source: "database" as const,
     };
-    const validationError = validateBackend(resolution, options);
+    const validationError = engineUnavailableReason(resolution.engine, options);
     if (validationError) throw new Error(validationError);
     return resolution;
   }
@@ -140,7 +142,7 @@ export async function resolveAuditBackend(
     });
   }
 
-  const validationError = validateBackend(resolution, options);
+  const validationError = engineUnavailableReason(resolution.engine, options);
   if (validationError) throw new Error(validationError);
 
   return resolution;

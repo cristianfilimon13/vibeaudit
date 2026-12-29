@@ -145,6 +145,13 @@ const singleDomainJob = {
 } as unknown as AuditJobData;
 
 describe("audit worker — single-domain failure message", () => {
+  it("forwards the payer selected at launch to the domain runner", async () => {
+    await processJob({ ...singleDomainJob, engine: "claude_api", keySource: "byok" });
+    expect(mockRunSingleDomain.mock.calls[0][2]).toMatchObject({
+      engine: "claude_api", keySource: "byok",
+    });
+  });
+
   it.each(["reject", "resolve"])("keeps the same reservation on backend loss before %s", async (outcome) => {
     const controller = new AbortController();
     const lock = vi.spyOn(projectLock, "acquireProjectLock").mockResolvedValueOnce({

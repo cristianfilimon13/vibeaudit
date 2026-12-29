@@ -52,6 +52,12 @@ describe("sendPromptViaCli", () => {
     mockSpawn.mockReturnValue(createChildProcess());
   });
 
+  it("passes the bracketed model snapshot as a single argument", async () => {
+    await sendPromptViaCli("system", "user", "/repo", { model: "opus[1m]" });
+    const [, args] = mockSpawn.mock.calls[0];
+    expect(args[args.indexOf("--model") + 1]).toBe("opus[1m]");
+  });
+
   it("does not allow Bash when running read-only audits", async () => {
     await sendPromptViaCli("system", "user", "/repo");
 

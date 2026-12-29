@@ -181,6 +181,26 @@ describe("domain result match service", () => {
     expect(Number(usage.costUsd)).toBe(0);
   });
 
+  it("uses the BYOK re-audit selection for matching without changing the original CLI run", async () => {
+    vi.stubEnv("AUDIT_RECONCILE_MATCH_BUDGET_USD", "0");
+    vi.stubEnv("ANTHROPIC_KEY_ENCRYPTION_KEY", "42".repeat(32));
+    const fixture = await seedPair("codex_cli");
+    await addFindingPair(fixture);
+    await dbClient.user.update({
+      where: { id: fixture.userId }, data: { anthropicApiKeyEncrypted: encryptAnthropicKey("test-user-key") },
+    });
+    sendQualityPrompt.mockResolvedValueOnce(response('{"pairs":[]}', false));
+    const outcome = await runDomainMatch({
+      ...fixture, trigger: "REAUDIT", engine: "claude_api", keySource: "byok",
+    });
+    expect(outcome.status).toBe("COMPLETED");
+    expect(sendQualityPrompt.mock.calls[0][2]).toMatchObject({ keySource: "byok", apiKey: "test-user-key" });
+    const where = { auditRunId: fixture.auditRunId };
+    expect(Number((await dbClient.apiUsage.findFirstOrThrow({ where })).costUsd)).toBe(0);
+    expect(await dbClient.auditRun.findUniqueOrThrow({ where: { id: fixture.auditRunId } }))
+      .toMatchObject({ engine: "codex_cli", keySource: "managed" });
+  });
+
   it("uses the selected OpenRouter model for the estimate and provider cost for usage", async () => {
     const fixture = await seedPair("openrouter");
     await addFindingPair(fixture);

@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { resolveClaudeKeyForRun, type ClaudeKeySource } from "@/lib/audit/anthropic-key";
+import { resolveRunModel } from "@/lib/audit/cli-settings";
 import { resolveAuditBackend } from "@/lib/audit/backend";
+import type { LaunchSelection } from "@/lib/audit/launch-gate";
 import { rethrowIfCanceled } from "@/lib/audit/cancellation";
 import { isAnthropicKeyEngine } from "@/lib/audit/engine-helpers";
 import { publicFailureText } from "@/lib/audit/failure-text";
@@ -43,7 +45,12 @@ export interface RefinementSummary {
 
 export async function refineAuditRun(
   auditRunId: string,
-  options?: { scopeAuditResultId?: string; force?: boolean; signal?: AbortSignal }
+  options?: {
+    scopeAuditResultId?: string;
+    selection?: LaunchSelection;
+    force?: boolean;
+    signal?: AbortSignal;
+  }
 ): Promise<RefinementSummary> {
   const run = await prisma.auditRun.findUnique({
     where: { id: auditRunId },
@@ -173,12 +180,20 @@ export async function refineAuditRun(
   // refinement (nor fall back to managed credit): mark the source "byok" with no
   // apiKey — the reviewer rule treats that as "skip quality review" and downgrades
   // to PARTIAL_FAILED (raw fallback served). The deterministic phases still run.
+  const resolvedEngine = options?.selection?.engine ?? (
+    await resolveAuditBackend(run.engine, { allowMissingApiKey: run.project.useByok })
+  ).engine;
+  const model = await resolveRunModel(
+    resolvedEngine, options?.selection ? options.selection.engineModel : run.engineModel
+  );
   let keyConfig: { source: ClaudeKeySource; apiKey?: string };
-  if (isAnthropicKeyEngine(run.engine)) {
+  if (isAnthropicKeyEngine(resolvedEngine)) {
     try {
-      // Derive the payer from the run's immutable keySource, not the
-      // mutable project.useByok — a BYOK run must not burn managed credit here.
-      keyConfig = await resolveClaudeKeyForRun(run);
+      // A scoped re-audit can have a different payer from the full report.
+      keyConfig = await resolveClaudeKeyForRun({
+        keySource: options?.selection?.keySource ?? run.keySource,
+        project: run.project,
+      });
     } catch (error) {
       keyConfig = { source: "byok" };
       log.warn(
@@ -189,10 +204,6 @@ export async function refineAuditRun(
   } else {
     keyConfig = { source: "managed" };
   }
-
-  const resolvedEngine = (
-    await resolveAuditBackend(run.engine, { allowMissingApiKey: run.project.useByok })
-  ).engine;
 
   // Monotonic progress counter, bumped once per reviewer batch via the
   // heartbeat tick below. The withAuditRunHeartbeat wrapper around runPipeline reads
@@ -224,7 +235,7 @@ export async function refineAuditRun(
     repoHead: run.project.lastIndexedSha ?? run.branch,
     branch: run.branch,
     engine: resolvedEngine,
-    model: run.engineModel,
+    model,
     keySource: keyConfig.source,
     apiKey: keyConfig.apiKey,
     scopeAuditResultId: options?.scopeAuditResultId,

@@ -46,9 +46,8 @@ const DEFAULTS_OUTSIDE_THE_SCHEMA: Record<string, { file: string; code: string }
   CLONE_BASE_DIR: { file: "src/lib/repo/base-dir.ts", code: ': "./repos")' },
   AUDIT_SDK_MAX_TURNS: { file: "src/lib/audit/runner.ts", code: "domainValue ?? globalValue ?? 60" },
   CLAUDE_CLI_PATH: { file: "src/lib/audit/claude-cli-client.ts", code: 'env.CLAUDE_CLI_PATH || "claude"' },
-  CLAUDE_CLI_MODEL: { file: "src/lib/audit/claude-cli-client.ts", code: 'env.CLAUDE_CLI_MODEL || "sonnet"' },
+  CLAUDE_CLI_MODEL: { file: "src/lib/audit/cli-model.ts", code: 'engine === "claude_cli" ? "sonnet" : CODEX_DEFAULT_MODEL' },
   CLAUDE_CLI_MAX_TURNS: { file: "src/lib/audit/claude-cli-client.ts", code: "env.CLAUDE_CLI_MAX_TURNS ?? 25" },
-  CODEX_CLI_MODEL: { file: "src/lib/audit/codex-cli-client.ts", code: 'env.CODEX_CLI_MODEL || "gpt-5.4"' },
   CODEX_CLI_REASONING_EFFORT: {
     file: "src/lib/audit/codex-cli-client.ts",
     code: 'env.CODEX_CLI_REASONING_EFFORT || "high"',
@@ -62,6 +61,7 @@ const PROSE_DEFAULTS = new Set([
   "AUDIT_USE_CLI", // unset (claude_cli)
   "CLAUDE_CONFIG_DIR", // the CLI's own folder
   "CODEX_CLI_PATH", // the usual install paths, then codex on PATH
+  "CODEX_CLI_MODEL", // the model of the Codex config, then Codex's own default
   "LOG_TO_FILE", // console only
 ]);
 

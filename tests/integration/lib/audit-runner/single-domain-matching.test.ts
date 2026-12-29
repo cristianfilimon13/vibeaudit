@@ -218,6 +218,7 @@ describe("runSingleDomain result matching", () => {
       trigger: "REAUDIT",
       engine: "openrouter",
       engineModel,
+      keySource: "managed",
     });
     expect(runDomainMatch.mock.invocationCallOrder[0]).toBeGreaterThan(
       onPhase.mock.invocationCallOrder[3],

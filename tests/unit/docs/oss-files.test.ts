@@ -166,11 +166,17 @@ describe("package.json", () => {
 
   it("names the open source package", () => {
     expect(pkg.name).toBe("vibeaudit");
-    expect(pkg.version).toBe("1.0.0");
+    expect(pkg.version).toBe("1.0.1");
     expect(pkg.license).toBe("AGPL-3.0-only");
     // Distribution is git + Docker; private blocks an accidental npm publish.
     expect(pkg.private).toBe(true);
     expect(pkg.repository).toEqual({ type: "git", url: REPOSITORY_URL });
+  });
+
+  it("shows the package version in the README and the latest changelog entry", () => {
+    expect(read("README.md")).toContain(`Early release (${pkg.version})`);
+    const latest = read("CHANGELOG.md").match(/^## (\d+\.\d+\.\d+)\b/m);
+    expect(latest?.[1]).toBe(pkg.version);
   });
 
   it("matches the root entry of package-lock.json", () => {

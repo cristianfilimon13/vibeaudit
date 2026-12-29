@@ -611,6 +611,7 @@ describe("runSingleDomain scoped refinement", () => {
     // The new result's findings hang off the id the transaction returned.
     expect(mockRefineAuditRun).toHaveBeenCalledWith("run-1", {
       scopeAuditResultId: "result-1",
+      selection: { engine: "codex_cli", engineModel: "@default", keySource: "managed" },
     });
   });
 
@@ -666,6 +667,7 @@ describe("runSingleDomain scoped refinement", () => {
 
     expect(mockRefineAuditRun).toHaveBeenCalledWith("run-1", {
       scopeAuditResultId: "result-1",
+      selection: { engine: "codex_cli", engineModel: "@default", keySource: "managed" },
     });
     // Canonical overall fields are written via updateAuditRunCanonicalFields →
     // updateMany guarded against CANCELED/FAILED (but NOT COMPLETED, so a scoped

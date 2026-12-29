@@ -5,7 +5,7 @@ import { Prisma, type DomainResultMatch } from "@/generated/prisma";
 import { classifyAnthropicError, resolveClaudeKeyForRun } from "@/lib/audit/anthropic-key";
 import { resolveAuditBackend } from "@/lib/audit/backend";
 import { rethrowIfCanceled } from "@/lib/audit/cancellation";
-import { isAnthropicKeyEngine, isPlatformBilledEngine, type AuditEngine } from "@/lib/audit/engine-helpers";
+import { isAnthropicKeyEngine, isPlatformBilledEngine, modelForDomain, type AuditEngine } from "@/lib/audit/engine-helpers";
 import { publicFailureNote, publicFailureText } from "@/lib/audit/failure-text";
 import { getQualityModel } from "@/lib/audit/models";
 import { defaultOpenRouterModelId } from "@/lib/audit/openrouter-models";
@@ -165,12 +165,14 @@ async function requestMatch(
       },
     });
     projectId = run.project.id;
+    const payer = params.keySource ?? run.keySource;
     const engine = params.engine ?? run.engine ??
-      (await resolveAuditBackend(null, { allowMissingApiKey: run.keySource === "byok" ||
-        (run.keySource === null && run.project.useByok) })).engine;
-    const engineModel = params.engineModel ?? run.engineModel ?? undefined;
+      (await resolveAuditBackend(null, {
+        allowMissingApiKey: payer == null ? run.project.useByok : payer === "byok",
+      })).engine;
+    const engineModel = modelForDomain(engine, params.engineModel, run) ?? undefined;
     const { source: keySource, apiKey } = isAnthropicKeyEngine(engine)
-      ? await resolveClaudeKeyForRun(run)
+      ? await resolveClaudeKeyForRun({ keySource: payer, project: run.project })
       : { source: "managed" as const };
     const { system, user, aliases } = buildDomainMatchPrompt(older, newer);
     const apiModel = getQualityModel();

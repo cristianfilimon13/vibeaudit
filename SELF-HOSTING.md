@@ -221,7 +221,11 @@ Both `web` and `worker` pass only allowlisted environment variables to the CLI. 
 
 Treat every audited repo as untrusted input. With `ALLOW_SIGNUP=true`, any user can submit code that the instance's CLI reads under your login. Keep registration closed unless you trust the people who can reach your instance.
 
-The first account (the super admin) can pick another engine for a run, with the **Engine** menu on the project page. The other engines:
+The first account (the super admin) can set the instance default in **Settings → Integrations → Audit engine**. To try a Claude CLI or Codex CLI model, enter its name, select **Save changes**, then **Test**. The web app sends one short prompt from an empty folder using the shared CLI login. This can count against your subscription allowance.
+
+Clearing a model and saving restores the value from `CLAUDE_CLI_MODEL` or `CODEX_CLI_MODEL`. If the variable is unset, Claude CLI uses `sonnet` and Codex CLI chooses its own model. Changes in Settings apply to the next audit without restarting the stack. Runs with a saved model selection keep it when resumed.
+
+The super admin can also choose an engine for a single run from the **Engine** menu on the project page.
 
 | Engine | Needs |
 |--------|-------|

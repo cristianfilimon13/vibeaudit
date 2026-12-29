@@ -4,7 +4,7 @@ A second pair of eyes that knows your codebase. Self-hosted, on your own machine
 
 VibeAudit reads a repo, learns its stack, and audits it in 16 domains. Each domain gets a grade (A++ down to E) and a list of findings: where the problem is, why it matters, and what to change. Run it again next week and you see what got better and what got worse.
 
-> **Early release (1.0.0).** VibeAudit works end to end, but it is young. Read the [known limits](#known-limits) before you act on a grade. Report a problem in the [issues](https://github.com/cristianfilimon13/vibeaudit/issues). Report a vulnerability privately, as [SECURITY.md](./SECURITY.md) explains.
+> **Early release (1.0.1).** See [what changed](./CHANGELOG.md) and read the [known limits](#known-limits) before you act on a grade. Report a problem in the [issues](https://github.com/cristianfilimon13/vibeaudit/issues). Report a vulnerability privately, as [SECURITY.md](./SECURITY.md) explains.
 
 ![The project page: a grade per domain, with the count of findings by severity](./docs/assets/project-page.png)
 
@@ -13,6 +13,7 @@ VibeAudit reads a repo, learns its stack, and audits it in 16 domains. Each doma
 - **16 domains.** Security, architecture, performance, testing, business rules, dependencies, DevOps, code quality, API docs, accessibility, error handling, data management, scalability, integrations, logging and observability, and the system guide. Details: [docs/00_reference/AUDITS-OVERVIEW.md](./docs/00_reference/AUDITS-OVERVIEW.md).
 - **Findings over time.** A comparative run carries the open findings of the last run forward and marks the ones that went away. You mark a finding `RESOLVED` or `ACCEPTED_RISK`. When a re-check or a comparative run confirms the fix, the finding is `FIXED`, and `FIXED` stays locked.
 - **Runs on your CLI subscription.** The default engine is the Claude CLI, logged in to your own Claude account. The Codex CLI works the same way with a ChatGPT account. You need no API key. The Claude API and OpenRouter engines are there too, with a spending cap per project.
+- **Test a model before an audit.** Super-admins can choose the default engine and test Claude CLI and Codex CLI models in **Settings → Integrations → Audit engine**. Changes apply to the next audit without a restart.
 - **Self-hosted.** The app, the database and the clones stay on your machine. The source is a local folder (mounted read-only), a GitHub repo through a personal access token, or a GitHub repo through your own GitHub App. The engine sends the code it reads to its provider (Anthropic, OpenAI or OpenRouter). VibeAudit redacts detected secrets in the findings before it stores them.
 
 ## A closer look

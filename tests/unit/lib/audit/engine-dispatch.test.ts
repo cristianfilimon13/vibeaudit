@@ -7,6 +7,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * the Anthropic key.
  */
 
+vi.mock("@/lib/prisma", async () => ({
+  prisma: { appSetting: (await import("@tests/helpers/app-settings-store")).appSettingsStore.delegate },
+}));
+
 const mockSendPrompt = vi.hoisted(() => vi.fn());
 const mockSendPromptViaCli = vi.hoisted(() => vi.fn());
 const mockSendPromptViaCodexCli = vi.hoisted(() => vi.fn());
@@ -67,6 +71,12 @@ function calledClients() {
 }
 
 describe("sendPlainPrompt", () => {
+  it.each(["claude_cli", "codex_cli"] as const)("passes the launch model to %s", async engine => {
+    await sendPlainPrompt(engine, "sys", "user", options({ engineModel: "pinned" }));
+    const client = engine === "claude_cli" ? mockSendPromptViaCli : mockSendPromptViaCodexCli;
+    expect(client.mock.calls[0][3].model).toBe("pinned");
+  });
+
   it("claude_cli: the Claude CLI in the repo, with the CLI timeout, the turn bound and the signal", async () => {
     const signal = new AbortController().signal;
 
@@ -80,6 +90,7 @@ describe("sendPlainPrompt", () => {
       sendOpenRouterCompletion: 0,
     });
     expect(mockSendPromptViaCli).toHaveBeenCalledWith("sys", "user", "/repo", {
+      model: "sonnet",
       timeoutMs: 900_000,
       maxTurns: 10,
       signal,
@@ -99,6 +110,7 @@ describe("sendPlainPrompt", () => {
       sendOpenRouterCompletion: 0,
     });
     expect(mockSendPromptViaCodexCli).toHaveBeenCalledWith("sys", "user", "/repo", {
+      model: "@default",
       timeoutMs: 900_000,
       signal,
     });

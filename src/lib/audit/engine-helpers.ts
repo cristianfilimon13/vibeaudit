@@ -44,6 +44,18 @@ export function isCliEngine(
   return engine === "claude_cli" || engine === "codex_cli";
 }
 
+/** A CLI setting is a fallback for old reports. An explicit OpenRouter pick overrides the report. */
+export function modelForDomain(
+  engine: AuditEngine,
+  requested: string | null | undefined,
+  run: { engine: AuditEngine | null; engineModel: string | null },
+): string | null {
+  const stored = run.engine === engine ? run.engineModel : null;
+  if (isCliEngine(engine)) return stored ?? requested ?? null;
+  if (isOpenRouterEngine(engine)) return requested ?? stored ?? null;
+  return null;
+}
+
 export function isPlatformBilledEngine(
   engine: AuditEngine | null | undefined
 ): engine is "claude_api" | "claude_sdk" | "openrouter" {

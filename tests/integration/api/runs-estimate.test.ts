@@ -294,7 +294,7 @@ describe("GET /api/projects/[id]/runs/estimate", () => {
     });
     expect(mockComputeRunEstimate).toHaveBeenCalledWith("p1", {
       engine,
-      model: undefined,
+      model: engine === "claude_cli" ? "sonnet" : "@default",
       comparative: false,
       prevOpenFindingCount: 0,
     });

@@ -281,6 +281,7 @@ async function processSingleDomainJob(job: Job<AuditJobData>, data: AuditJobData
     singleDomain,
     engine,
     engineModel,
+    keySource,
     auditOneLockToken,
     auditOneUserId,
   } =
@@ -318,6 +319,7 @@ async function processSingleDomainJob(job: Job<AuditJobData>, data: AuditJobData
         lockSignal: owner.signal,
         engine,
         engineModel,
+        keySource,
         auditRunId,
         // Not awaited, like the renew: the phase only feeds the progress display,
         // and ioredis holds commands while Redis is down. One connection keeps

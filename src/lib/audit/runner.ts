@@ -10,6 +10,7 @@ import {
 import { classifyAnthropicError, KeyInvalidError } from "./anthropic-key";
 import { sendPromptViaSdk } from "./claude-sdk-client";
 import { SdkLoopError } from "./sdk-loop";
+import { resolveRunModel } from "./cli-settings";
 import { sendPromptViaCli } from "./claude-cli-client";
 import { sendPromptViaCodexCli } from "./codex-cli-client";
 import { sendPromptViaOpenRouter } from "./openrouter-client";
@@ -21,7 +22,8 @@ import {
   cleanupEffort,
 } from "@/lib/findings/grade";
 import type { RunCoverage } from "./coverage-message";
-import { isEvaluatedResult, newestResultPerDomain } from "./run-coverage";
+import { DomainsFailedError, sharedFailureReason } from "./domain-failure";
+import { COVERAGE_RESULT_SELECT, isEvaluatedResult, newestResultPerDomain } from "./run-coverage";
 import { computeRunOverallGrade } from "./run-overall-grade";
 import { parseAuditResult } from "./parser";
 import { publicFailureNote, publicFailureText } from "./failure-text";
@@ -49,11 +51,12 @@ import {
 import { P90_TOKENS } from "@/lib/usage/pricing";
 import { inlinePromptText } from "./prompt-data";
 import { configuredAuditPrompt, prepareAuditPromptContent } from "./prompt-sanitizer";
-import { resolveAuditBackend, type AuditEngine } from "./backend";
+import { resolveAuditBackend, type AuditEngine, type KeySource } from "./backend";
 import {
   isAnthropicKeyEngine,
   isCliEngine,
   isPlatformBilledEngine,
+  modelForDomain,
 } from "./engine-helpers";
 import { computeOpenRouterCost } from "./openrouter-pricing";
 import { defaultOpenRouterModelId } from "./openrouter-models";
@@ -439,12 +442,14 @@ async function runDomain(
   // AUDIT_DOMAIN_TIMEOUT_MS instead.
   const response: ClaudeResponse = await (engine === "claude_cli"
     ? sendPromptViaCli(AUDIT_SYSTEM_PROMPT, userMessage, repoPath, {
+        model: model ?? undefined,
         timeoutMs: AUDIT_DOMAIN_TIMEOUT_MS,
         maxTurns: 300,
         ...(signal ? { signal } : {}),
       })
     : engine === "codex_cli"
       ? sendPromptViaCodexCli(AUDIT_SYSTEM_PROMPT, userMessage, repoPath, {
+          model: model ?? undefined,
           timeoutMs: AUDIT_DOMAIN_TIMEOUT_MS,
           ...(signal ? { signal } : {}),
         })
@@ -802,6 +807,7 @@ async function runAuditWithSignal(
   const { engine } = await resolveAuditBackend(run.engine, {
     allowMissingApiKey: project.useByok,
   });
+  const engineModel = await resolveRunModel(engine, run.engineModel);
   // keySource is immutable run metadata — derive the payer from the
   // run, NOT from the mutable project.useByok. The ONLY write allowed here is a
   // one-time back-fill when keySource is null (legacy run predating the field).
@@ -1023,7 +1029,7 @@ async function runAuditWithSignal(
         userId: project.userId,
         auditRunId,
         engine,
-        engineModel: run.engineModel,
+        engineModel,
         keySource: keyConfig.source,
         signal,
       });
@@ -1176,7 +1182,8 @@ async function runAuditWithSignal(
   // run is in flight, so the page must read the plan this execution walks. The
   // page reads the engine to tell a serial walk from a parallel one: a run that
   // names no engine gets the one resolved above (the same back-fill as rescan).
-  if (!savedPlan || !run.engine) {
+  const needsModel = isCliEngine(engine) && !run.engineModel;
+  if (!savedPlan || !run.engine || needsModel) {
     await prisma.auditRun.update({
       where: { id: auditRunId },
       data: {
@@ -1184,6 +1191,7 @@ async function runAuditWithSignal(
           ? {}
           : { phasePlan: buildAuditPhasePlan(auditPhases, promptsByDomain.keys()) }),
         ...(run.engine ? {} : { engine }),
+        ...(needsModel ? { engineModel } : {}),
       },
     });
   }
@@ -1260,7 +1268,7 @@ async function runAuditWithSignal(
         const phaseCost =
           engine === "openrouter"
             ? await computeOpenRouterCost(
-                run.engineModel ?? defaultOpenRouterModelId(),
+                engineModel ?? defaultOpenRouterModelId(),
                 P90_TOKENS.AUDIT_PER_DOMAIN.input * domainsToRun.length,
                 P90_TOKENS.AUDIT_PER_DOMAIN.output * domainsToRun.length
               )
@@ -1354,7 +1362,7 @@ async function runAuditWithSignal(
               effectiveBranch,
               prompt,
               engine,
-              run.engineModel,
+              engineModel,
               keyConfig,
               staticAnalyzerReport,
               hasGraph,
@@ -1379,7 +1387,7 @@ async function runAuditWithSignal(
               auditResultId: null,
               domain: prompt.domain,
               engine,
-              model: run.engineModel,
+              model: engineModel,
               keySource: keyConfig.source,
               retryAttempt: attempt,
             });
@@ -1665,7 +1673,10 @@ async function finalizeAuditResults(auditRunId: string, signal: AbortSignal): Pr
       failedDomains: notEvaluated,
       totalDomains: planned,
     });
-    throw new Error(`${notEvaluated}/${planned} domains failed`);
+    // With no domain there is no failure to describe: the generic text stays.
+    if (planned === 0) throw new Error("0/0 domains failed");
+    const reason = await failureReasonOfRun(auditRunId, coverage);
+    throw new DomainsFailedError(notEvaluated, planned, reason, auditRunId);
   }
 
   // Write the derived grade/effort via the canonical-field helper so a
@@ -1692,6 +1703,24 @@ async function finalizeAuditResults(auditRunId: string, signal: AbortSignal): Pr
   });
 }
 
+/** Why the run failed, when every domain that was not audited has the same public reason. */
+async function failureReasonOfRun(
+  auditRunId: string,
+  { notEvaluated }: RunCoverage
+): Promise<string | null> {
+  // A domain with no result has no stored reason.
+  if (notEvaluated.some(({ outcome }) => outcome === "MISSING")) return null;
+  const results = await prisma.auditResult.findMany({
+    where: {
+      auditRunId,
+      deletedAt: null,
+      auditPrompt: { domain: { in: notEvaluated.map(({ domain }) => domain) } },
+    },
+    select: { ...COVERAGE_RESULT_SELECT, markdownRaw: true },
+  });
+  return sharedFailureReason(newestResultPerDomain(results));
+}
+
 /** The public note of a run that finished without every domain. */
 function partialRunNote({ evaluated, planned }: RunCoverage) {
   return publicFailureNote(`${evaluated}/${planned} domains completed successfully`);
@@ -1703,6 +1732,7 @@ export async function runSingleDomain(
   options?: {
     engine?: string | null;
     engineModel?: string | null;
+    keySource?: KeySource;
     auditRunId?: string;
     /**
      * Called before each phase starts, so the domain page can show the steps.
@@ -1747,7 +1777,10 @@ export async function runSingleDomain(
   const ownsRunLifecycle = !run || run.status !== "COMPLETED";
 
   if (!run) {
-    const { engine } = await resolveAuditBackend(options?.engine);
+    const { engine } = await resolveAuditBackend(options?.engine, {
+      allowMissingApiKey: options?.keySource === "byok",
+    });
+    const engineModel = await resolveRunModel(engine, options?.engineModel);
     run = await withSlugRetry(async () => {
       const slug = await generateRunSlug({
         projectId,
@@ -1763,7 +1796,7 @@ export async function runSingleDomain(
           slug,
           runNumber,
           engine,
-          engineModel: engine === "openrouter" ? options?.engineModel : null,
+          engineModel,
           status: "RUNNING",
           triggeredBy: "manual",
           startedAt: new Date(),
@@ -1809,27 +1842,33 @@ export async function runSingleDomain(
       auditRunId: run.id,
     }, signal);
 
+    // A re-audit has its own launch gate. Older callers use the original run's payer.
+    const keySource = options?.keySource ?? run.keySource;
     const { engine } = await resolveAuditBackend(options?.engine ?? run.engine, {
-      allowMissingApiKey: project.useByok,
+      allowMissingApiKey: keySource == null ? project.useByok : keySource === "byok",
     });
-    // Derive the payer from the run's immutable keySource, not the
-    // mutable project.useByok. Persist only as a one-time back-fill: engine +
-    // keySource on a never-run row, or keySource alone on a legacy null. Never
-    // rewrite keySource when it differs (immutability).
+    // Older queued jobs did not record the payer. A CLI or OpenRouter report's
+    // "managed" value cannot authorize spending the instance's Anthropic key.
+    if (!ownsRunLifecycle && options?.keySource == null &&
+        isAnthropicKeyEngine(engine) && !isAnthropicKeyEngine(run.engine)) {
+      throw new Error("The payment source is missing. Start the re-audit again.");
+    }
+    const engineModel = await resolveRunModel(
+      engine, modelForDomain(engine, options?.engineModel, run)
+    );
     const keyConfig = isAnthropicKeyEngine(engine)
-      ? await resolveClaudeKeyForRun({ keySource: run.keySource, project })
+      ? await resolveClaudeKeyForRun({ keySource, project })
       : { source: "managed" as const };
+    const selection = { engine, engineModel, keySource: keyConfig.source };
 
-    if (!run.engine) {
+    // A separately authorized re-score must never relabel the completed report.
+    const canBackfill = ownsRunLifecycle || options?.keySource == null;
+    if (canBackfill && !run.engine) {
       await prisma.auditRun.update({
         where: { id: run.id },
-        data: {
-          engine,
-          engineModel: engine === "openrouter" ? options?.engineModel : null,
-          keySource: keyConfig.source,
-        },
+        data: selection,
       });
-    } else if (run.keySource == null) {
+    } else if (canBackfill && run.keySource == null) {
       await prisma.auditRun.update({
         where: { id: run.id },
         data: { keySource: keyConfig.source },
@@ -1870,7 +1909,6 @@ export async function runSingleDomain(
       orderBy: { createdAt: "desc" },
       select: matchableResultSelect,
     });
-    const engineModel = options?.engineModel ?? run.engineModel;
 
     // The per-domain heartbeat does not live inside runDomain (it wraps
     // runAudit's loop), so wrap this standalone single-domain call here to keep it
@@ -1930,6 +1968,7 @@ export async function runSingleDomain(
       await onPhase?.("checking");
       await refineAuditRun(run.id, {
         scopeAuditResultId: rescannedResult.id,
+        selection,
         ...(signal ? { signal } : {}),
       });
     }
@@ -1962,8 +2001,7 @@ export async function runSingleDomain(
           const match = await runDomainMatch({
             ...matchContext,
             trigger: "REAUDIT",
-            engine,
-            engineModel,
+            ...selection,
             ...(signal ? { signal } : {}),
           });
           if (match.status === "FAILED") {

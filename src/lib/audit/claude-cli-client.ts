@@ -1,3 +1,4 @@
+import { CLI_MODEL_NAME, cliFallback } from "./cli-model";
 import { log, scrubSecretsFromText } from "@/lib/logger";
 import { validateEnv } from "@/lib/env";
 import { classifyStopReason, endOfAnswer, type AnswerCompletion } from "./answer-integrity";
@@ -134,6 +135,7 @@ export async function sendPromptViaCli(
   userContent: string,
   repoPath: string,
   options?: {
+    model?: string;
     timeoutMs?: number;
     maxTurns?: number;
     tools?: string[];
@@ -151,6 +153,8 @@ export async function sendPromptViaCli(
 
   const prompt = `${systemPrompt}\n\n${userContent}`;
   const env = validateEnv();
+  const model = options?.model ?? cliFallback("claude_cli", env).model;
+  if (!CLI_MODEL_NAME.test(model)) throw new Error("Invalid Claude CLI model");
   const cliPath = env.CLAUDE_CLI_PATH || "claude";
   const timeoutMs = options?.timeoutMs ?? 600_000;
   const maxTurns = String(options?.maxTurns ?? env.CLAUDE_CLI_MAX_TURNS ?? 25);
@@ -166,7 +170,6 @@ export async function sendPromptViaCli(
   return new Promise((resolve, reject) => {
     let settled = false;
 
-    const model = env.CLAUDE_CLI_MODEL || "sonnet";
     const tools = options?.tools ?? ["Read", "Grep", "Glob", "LS"];
     const args = [
       "-p",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Bell, FolderGit2, Settings } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConnectedAccountsCard } from "@/components/settings/connected-accounts-card";
@@ -8,6 +8,8 @@ import { GithubAppSetupCard } from "@/components/settings/github-app-setup-card"
 import { GithubIntegrationCard } from "@/components/settings/github-integration-card";
 import { AnthropicKeyCard } from "@/components/settings/anthropic-key-card";
 import { NotificationPrefsCard } from "@/components/settings/notification-prefs-card";
+import { AuditEngineCard } from "@/components/settings/audit-engine-card";
+import type { EngineSettings } from "@/lib/audit/engine-settings";
 import { EmailSetupCard } from "@/components/settings/email-setup-card";
 import type { GithubCallbackCode } from "@/components/settings/github-integration/types";
 import type { EmailSetup } from "@/lib/notifications/email-setup";
@@ -34,14 +36,26 @@ export function replaceAccountTabHash(value: string) {
     const nextUrl = new URL(window.location.href);
     nextUrl.hash = value;
     window.history.replaceState(null, "", nextUrl);
+    // replaceState does not emit hashchange.
+    window.dispatchEvent(new Event("account-tab-change"));
   }
+}
+
+function subscribeToTab(notify: () => void) {
+  window.addEventListener("account-tab-change", notify);
+  window.addEventListener("hashchange", notify);
+  return () => {
+    window.removeEventListener("account-tab-change", notify);
+    window.removeEventListener("hashchange", notify);
+  };
 }
 
 interface AccountTabsProps {
   githubAppSlug?: string | null;
   canCreateGithubApp?: boolean;
   emailConfigured: boolean;
-  /** The super-admin's email setup; `null` for everyone else. */
+  /** Only super-admins receive instance settings. */
+  engineSettings?: EngineSettings | null;
   emailSetup?: EmailSetup | null;
   /** The refusal code the GitHub install callback put in the URL, if any. */
   githubNotice?: GithubCallbackCode | null;
@@ -52,12 +66,16 @@ export function AccountTabs({
   canCreateGithubApp = false,
   emailConfigured,
   emailSetup = null,
+  engineSettings = null,
   githubNotice = null,
 }: AccountTabsProps) {
-  const [activeTab, setActiveTab] = useState<TabId>(() => {
-    if (typeof window === "undefined") return "account";
-    return accountTabFromHash(window.location.hash);
-  });
+  // The server never sees a URL fragment. Hydrate its Account tab first,
+  // then follow the browser's actual hash, including a direct #integrations link.
+  const activeTab = useSyncExternalStore(
+    subscribeToTab,
+    () => accountTabFromHash(window.location.hash),
+    () => "account" as const
+  );
   // Set by the Notifications note. The email card stays mounted, so it takes
   // the focus after the commit that shows the Integrations panel: an element
   // inside a `hidden` panel cannot take the focus.
@@ -69,19 +87,13 @@ export function AccountTabs({
     emailSetupCardRef.current?.focus();
   }, [activeTab]);
 
-  function handleTabChange(value: string) {
-    const nextTab = accountTabFromHash(`#${value}`);
-    setActiveTab(nextTab);
-    replaceAccountTabHash(value);
-  }
-
   function openEmailSetup() {
     focusEmailSetupRef.current = true;
-    handleTabChange("integrations");
+    replaceAccountTabHash("integrations");
   }
 
   return (
-    <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-5">
+    <Tabs value={activeTab} onValueChange={replaceAccountTabHash} className="space-y-5">
       {/* The list wraps on a phone. The base list has a fixed horizontal height
           (`h-9` under the same group variant); `h-auto` there lets the second
           row push the panel down instead of covering it. */}
@@ -127,6 +139,7 @@ export function AccountTabs({
               <AnthropicKeyCard />
             </>
           )}
+          {engineSettings && <AuditEngineCard setup={engineSettings} />}
           {emailSetup && <EmailSetupCard ref={emailSetupCardRef} setup={emailSetup} />}
         </div>
       </TabsContent>

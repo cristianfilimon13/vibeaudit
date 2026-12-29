@@ -71,6 +71,16 @@ afterEach(() => {
   process.env = originalEnv;
 });
 
+it("only passes the instance engine settings to a super-admin", async () => {
+  appSettingsStore.rows.set("audit.codex_cli.model", "custom-model");
+  authMock.mockResolvedValue({ user: { id: "a", isSuperAdmin: true } });
+  expect((await accountTabsProps()).engineSettings).toMatchObject({
+    models: { codex_cli: { model: "custom-model" } },
+  });
+  authMock.mockResolvedValue({ user: { id: "u", isSuperAdmin: false } });
+  expect((await accountTabsProps()).engineSettings).toBeNull();
+});
+
 describe("Settings page — GitHub App setup card", () => {
   it("offers the setup to the super-admin of an instance without an App", async () => {
     authMock.mockResolvedValue({ user: { id: "a", isSuperAdmin: true } });
@@ -123,6 +133,7 @@ describe("Settings page — email configured flag", () => {
       "canCreateGithubApp",
       "emailConfigured",
       "emailSetup",
+      "engineSettings",
       "githubAppSlug",
       "githubNotice",
     ]);

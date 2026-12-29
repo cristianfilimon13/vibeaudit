@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { signJobData } from "./signing";
 import { getRequestId } from "@/lib/request-context";
 import type { AuditDomain } from "@/generated/prisma";
+import type { KeySource } from "@/lib/audit/backend";
 
 export interface AuditJobData {
   auditRunId: string;
@@ -23,6 +24,8 @@ export interface AuditJobData {
   singleDomain?: AuditDomain;
   engine?: string | null;
   engineModel?: string | null;
+  /** Payer approved by audit-one. Credentials stay out of the queue. */
+  keySource?: KeySource;
   auditOneLockToken?: string;
   auditOneUserId?: string;
 }

@@ -1,3 +1,4 @@
+import { renderToString } from "react-dom/server";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -80,6 +81,19 @@ describe("AccountTabs accessibility", () => {
       "Integrations",
       "Notifications",
     ]);
+  });
+
+  it("hydrates a direct Integrations link from the server's Account tab", async () => {
+    const tabs = <AccountTabs githubAppSlug="vibeaudit" emailConfigured />;
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(tabs);
+    document.body.appendChild(container);
+    window.history.replaceState(null, "", "/settings#integrations");
+    const onRecoverableError = vi.fn();
+    render(tabs, { container, hydrate: true, onRecoverableError });
+    await screen.findByText("GitHub integration mock");
+    await screen.findAllByRole("switch", { hidden: true });
+    expect(onRecoverableError).not.toHaveBeenCalled();
   });
 
   it("selects the matching tab from the initial hash", async () => {

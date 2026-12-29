@@ -90,6 +90,9 @@ export const reviewFindingsRule: QualityRule = {
       cacheKey: string;
     };
     const qualityModel = getQualityModel();
+    // A CLI alias can resolve to a versioned name in the response. Cache by
+    // the requested engine and snapshot, keeping telemetry on the actual name.
+    const cliCacheModel = useLocalCli ? `${ctx.engine}:${ctx.model ?? "default"}` : undefined;
 
     // Compute every candidate's cache key, then read them all in ONE Redis
     // MGET (was N serial GETs). Misses are partitioned by a single-flight lock so a
@@ -105,12 +108,13 @@ export const reviewFindingsRule: QualityRule = {
         projectId: ctx.projectId,
         findingFingerprint: finding.fingerprint,
         snippetHash: hash.digest("hex"),
+        model: cliCacheModel,
       });
       return { finding, snippet, sourceLength, cacheKey };
     });
 
     const cacheHits = await readReviewerCacheBatch(
-      keyed.map((k) => k.cacheKey),
+      keyed.map((k) => k.cacheKey), cliCacheModel,
     );
     const misses: ReviewEntry[] = [];
     for (const entry of keyed) {
@@ -304,7 +308,7 @@ export const reviewFindingsRule: QualityRule = {
             reason: result.reason,
             citation: result.citation,
             reviewedSeverity: result.reviewedSeverity,
-            modelVersion: response.modelVersion,
+            modelVersion: cliCacheModel ?? response.modelVersion,
           });
           touched.add(entry.finding.id);
         }
@@ -316,7 +320,7 @@ export const reviewFindingsRule: QualityRule = {
       // (raw fallback), but the LLM was called only once across both runs.
       if (deferred.length > 0) {
         const refreshed = await readReviewerCacheBatch(
-          deferred.map((d) => d.cacheKey),
+          deferred.map((d) => d.cacheKey), cliCacheModel,
         );
         for (const entry of deferred) {
           const cached = refreshed.get(entry.cacheKey);

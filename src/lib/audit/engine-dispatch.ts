@@ -2,6 +2,7 @@ import type { ClaudeKeyConfig } from "./anthropic-key";
 import { sendPrompt, type ClaudeResponse } from "./claude-client";
 import { sendPromptViaCli } from "./claude-cli-client";
 import { sendPromptViaCodexCli } from "./codex-cli-client";
+import { resolveCliModel } from "./cli-settings";
 import type { AuditEngine } from "./engine-helpers";
 import { sendOpenRouterCompletion } from "./openrouter-client";
 
@@ -14,7 +15,7 @@ export interface PlainPromptOptions {
   apiTimeoutMs: number;
   /** Turn bound of the Claude CLI. Unset keeps the CLI default. */
   cliMaxTurns?: number;
-  /** The run's model on a multi-model engine (OpenRouter). Null: the client default. */
+  /** The run's CLI snapshot or curated OpenRouter model. */
   engineModel?: string | null;
   /** The Anthropic key the call spends. Only the Anthropic engines read it. */
   keyConfig: ClaudeKeyConfig;
@@ -36,12 +37,14 @@ export async function sendPlainPrompt(
   switch (engine) {
     case "claude_cli":
       return sendPromptViaCli(systemPrompt, userMessage, opts.repoPath, {
+        model: await resolveCliModel(engine, opts.engineModel),
         timeoutMs: opts.cliTimeoutMs,
         maxTurns: opts.cliMaxTurns,
         signal: opts.signal,
       });
     case "codex_cli":
       return sendPromptViaCodexCli(systemPrompt, userMessage, opts.repoPath, {
+        model: await resolveCliModel(engine, opts.engineModel),
         timeoutMs: opts.cliTimeoutMs,
         signal: opts.signal,
       });

@@ -14,6 +14,7 @@ vi.mock("@/lib/api/helpers", async (importOriginal) => {
   return { ...original, getAuthSession: mockGetAuthSession };
 });
 
+const readSetting = vi.hoisted(() => vi.fn());
 const mockProjectFindFirst = vi.hoisted(() => vi.fn());
 const mockProjectFindUnique = vi.hoisted(() => vi.fn());
 const mockAuditRunFindFirst = vi.hoisted(() => vi.fn());
@@ -32,6 +33,7 @@ vi.mock("@/lib/audit/prompt-generator", () => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    appSetting: { findUnique: readSetting },
     // allocateRunNumber issues an atomic UPDATE … RETURNING via $queryRaw.
     $queryRaw: async () => [{ runNumber: 1 }],
     $transaction(write: (tx: unknown) => unknown) { return write(this); },
@@ -192,6 +194,17 @@ describe("engine selection privilege", () => {
       data: { engine?: string };
     };
     expect(createArg.data.engine).toBe("claude_cli");
+  });
+
+  it("saves each current CLI model at launch and ignores per-request model overrides", async () => {
+    mockGetAuthSession.mockResolvedValue({ user: { id: "admin-1", isSuperAdmin: true } });
+    mockResolveAuditBackend.mockResolvedValue({ engine: "codex_cli" });
+    for (const value of ["first", "second"]) {
+      readSetting.mockResolvedValueOnce({ value });
+      const res = await POST(makeReq({ engine: "codex_cli", engineModel: "spoofed" }), makeCtx("p1"));
+      expect(res.status).toBe(201);
+    }
+    expect(mockAuditRunCreate.mock.calls.map(([input]) => input.data.engineModel)).toEqual(["first", "second"]);
   });
 
   it("still lets super-admins select an engine", async () => {

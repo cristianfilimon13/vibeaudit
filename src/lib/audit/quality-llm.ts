@@ -3,6 +3,7 @@ import { resolveAuditBackend, type AuditEngine } from "./backend";
 import { sendPrompt, type ClaudeResponse } from "./claude-client";
 import { sendPromptViaCli } from "./claude-cli-client";
 import { sendPromptViaCodexCli } from "./codex-cli-client";
+import { resolveCliModel } from "./cli-settings";
 import { sendOpenRouterCompletion } from "./openrouter-client";
 
 export interface QualityPromptResult {
@@ -18,7 +19,7 @@ export interface QualityPromptResult {
 export interface QualityPromptOptions {
   /** Anthropic model used only on the API path (the CLI path uses its own model). */
   apiModel: string;
-  /** Engine model for multi-model engines such as OpenRouter. */
+  /** CLI snapshot or OpenRouter model selected for this run. */
   model?: string;
   /**
    * Working directory for CLI engines (the cloned repo). Required, with no
@@ -89,6 +90,7 @@ export async function sendQualityPrompt(
   if (engine === "claude_cli") {
     return {
       response: await sendPromptViaCli(systemPrompt, userPrompt, opts.repoPath, {
+        model: await resolveCliModel(engine, opts.model),
         timeoutMs: cliTimeoutMs,
         maxTurns: opts.cliMaxTurns ?? 2,
         tools: opts.cliTools,
@@ -101,6 +103,7 @@ export async function sendQualityPrompt(
   if (engine === "codex_cli") {
     return {
       response: await sendPromptViaCodexCli(systemPrompt, userPrompt, opts.repoPath, {
+        model: await resolveCliModel(engine, opts.model),
         timeoutMs: cliTimeoutMs,
         reasoningEffort: "low",
         ...signal,

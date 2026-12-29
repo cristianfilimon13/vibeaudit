@@ -23,7 +23,7 @@ Canonical sources:
 
 ## Configuration
 
-The deployment-level engine is stored in `AppSetting` under key `audit.engine`. Use `POST /api/admin/audit-backend` as a super-admin to update it. Only this key is read.
+Super-admins set the instance default in **Settings → Integrations → Audit engine**. The card saves `audit.engine` in `AppSetting`. Choose **Use fallback** to remove it. The card identifies any missing instance API key before you save.
 
 Resolution order:
 
@@ -32,7 +32,22 @@ Resolution order:
 3. Environment fallback from `AUDIT_USE_CLI`.
 4. Auto default: `claude_cli`.
 
-`AUDIT_USE_CLI=true` forces `claude_cli`; `AUDIT_USE_CLI=false` forces `claude_sdk`; unset prefers `claude_cli` unless `audit.engine` is stored in the database. Normal users do not get arbitrary engine selection; super-admin routes may pass an engine override for testing or operations.
+When no engine is selected, `AUDIT_USE_CLI=false` picks `claude_sdk`. Both `true` and an unset variable pick `claude_cli`.
+
+### CLI models
+
+Each CLI reads its own saved value first. Clear the field and save to restore the environment value. The server logs an unreadable setting and uses the same fallback.
+
+| Engine | Saved key | Environment | Default |
+|---|---|---|---|
+| Claude CLI | `audit.claude_cli.model` | `CLAUDE_CLI_MODEL` | `sonnet` |
+| Codex CLI | `audit.codex_cli.model` | `CODEX_CLI_MODEL` | Codex configuration, then the CLI default |
+
+Use up to 100 characters, starting with an ASCII letter or number. The remaining characters can also include `.`, `_`, `:`, `/`, brackets and hyphens. For example, `opus[1m]` is valid. Super-admins can also send a partial update to `POST /api/admin/audit-backend`. Set `engine` to `null` or `claudeModel` or `codexModel` to an empty string to remove that override. Omitted fields stay unchanged.
+
+Changes apply to the next launch without restarting the web app or worker. A new run stores its selection in `AuditRun.engineModel` for resuming, reviewing and re-checking. Switching engines for a domain re-audit selects the new engine's own model. Older CLI runs with a null model use the current setting. For Codex, `@default` records the choice to omit `--model`. The UI shows **Codex default** because Codex can choose the underlying model itself.
+
+Save before using **Test**. The web app runs one short prompt in an empty temporary directory with a 45-second timeout and the email test's rate limit. The test needs the same CLI login as the worker. The supplied Docker setup shares the CLI binaries and mounts the login directories in both services. Test reports the model Claude returns or the selection Codex accepted.
 
 ## Prerequisites
 
@@ -41,7 +56,7 @@ Resolution order:
 | `claude_sdk` | `ANTHROPIC_API_KEY` for managed runs, or an active project BYOK key. Optional tuning: `AUDIT_MODEL`, `AUDIT_SDK_CONCURRENCY`, `AUDIT_SDK_MAX_TURNS`. |
 | `claude_api` | `ANTHROPIC_API_KEY` for managed runs, or an active project BYOK key. Optional tuning: `AUDIT_MODEL`. |
 | `claude_cli` | Claude CLI binary on `PATH` or `CLAUDE_CLI_PATH`; authenticated local Claude session. Optional tuning: `CLAUDE_CLI_MODEL`, `CLAUDE_CLI_MAX_TURNS`, `CLAUDE_CONFIG_DIR`. |
-| `codex_cli` | Codex CLI binary on `PATH` or `CODEX_CLI_PATH`; authenticated local Codex session. Optional tuning: `CODEX_CLI_MODEL`, `CODEX_CLI_REASONING_EFFORT`. |
+| `codex_cli` | Codex CLI binary on `PATH` or `CODEX_CLI_PATH`; authenticated local Codex session. Optional tuning: `CODEX_CLI_MODEL` (unset: the model in the Codex config, then Codex's own default; the usage then shows `codex:default`), `CODEX_CLI_REASONING_EFFORT`. |
 | `openrouter` | `OPENROUTER_API_KEY`. Optional tuning: `AUDIT_SDK_MAX_TURNS` (shared with `claude_sdk`). Each domain call has a fixed 60-min deadline (`AUDIT_SDK_GLOBAL_TIMEOUT_MS` in `src/lib/watchdog-constants.ts`). The loop checks it between turns, so the turn in flight (up to 5 min, with retries) can end after it. |
 
 BYOK is per project. It needs only a saved Anthropic key on the user's account. When `Project.useByok = true`, the Anthropic engines (`claude_sdk`, `claude_api`) use the decrypted user key. CLI engines ignore BYOK, because they run on the account the CLI is logged in to. OpenRouter always uses the instance key.
@@ -78,7 +93,7 @@ Some failures throw and give no signal. OpenRouter throws on `length`. It also t
 
 Not verified against a real answer:
 
-- Codex: which event or field reports a failed or cut answer. For this reason the adapter never sends `complete`.
+- Codex: which event or field reports a cut answer. For this reason the adapter never sends `complete`. A failed answer is verified on codex-cli 0.178.0: a refused model ends with a `turn.failed` event on stdout and exit code 1. The adapter puts the message of that event in the error, before stderr, because the warnings of a healthy setup always fill stderr.
 - Claude CLI: the real values of `stop_reason` and `terminal_reason` in the JSON envelope.
 - OpenRouter: the `finish_reason` values come from its [documentation](https://openrouter.ai/docs/api/reference/overview), and the installed OpenAI types do not list `error`.
 

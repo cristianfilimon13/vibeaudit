@@ -12,6 +12,7 @@ import {
   isPlatformBilledEngine,
 } from "@/lib/audit/engine-helpers";
 import { checkByokKeyPreflight } from "@/lib/audit/anthropic-key";
+import { resolveRunModel } from "./cli-settings";
 import { isValidOpenRouterModel } from "@/lib/audit/openrouter-models";
 import {
   checkProjectGithubAccess,
@@ -46,12 +47,12 @@ const DEFAULT_BYOK_MISSING_KEY_MESSAGE =
 
 const INVALID_OPENROUTER_MODEL_MESSAGE = "OpenRouter requires a valid curated model.";
 
-/** The engine a launch runs on, its OpenRouter model, and the key that pays. */
+/** The engine a launch runs on, its model, and the key that pays. */
 export interface LaunchSelection {
   engine: AuditEngine;
   /**
-   * The curated OpenRouter model a super-admin picked. Null on every other
-   * engine, and when nobody picked one: the client then runs its default model.
+   * A CLI model snapshot or a curated OpenRouter selection. Anthropic API
+   * engines and the implicit OpenRouter default have no per-run override.
    */
   engineModel: string | null;
   keySource: KeySource;
@@ -137,7 +138,7 @@ export async function resolveEngineSelection(
 
   // Only OpenRouter runs a model the request picks.
   if (!isOpenRouterEngine(resolved.engine)) {
-    return { ...resolved, engineModel: null };
+    return { ...resolved, engineModel: await resolveRunModel(resolved.engine) };
   }
   if (requestedModel !== null && !isValidOpenRouterModel(requestedModel)) {
     return badRequest(INVALID_OPENROUTER_MODEL_MESSAGE);
